@@ -1,0 +1,30 @@
+# Codebase Whisperer backend dependencies
+# Verified with CPython 3.11.9 on Windows 11 (M0.1, 2026-12-08).
+#
+# Setup:
+#   py -3.11 -m venv .venv
+#   .venv\Scripts\python -m pip install -r backend/requirements.txt
+#
+# Direct dependencies are pinned. Transitive versions are not locked yet.
+
+# Core API, schemas and server
+fastapi==0.165.2
+pydantic==2.14.4
+uvicorn==0.56.0
+
+# Static analysis and graph
+# NetworkX 3.7 requires Python >=3.12; 3.6.1 is the current Python 3.11 release.
+networkx==3.6.1
+
+# Read-only MCP stdio adapter
+mcp==2.3.0
+
+# Retrieval (M2): local CPU embeddings and snapshot-scoped vectors
+chromadb==1.5.9
+sentence-transformers==6.3.0
+torch==2.15.0
+
+# Test and lint tooling
+pytest==9.2.0
+httpx==0.29.0
+ruff==0.17.6

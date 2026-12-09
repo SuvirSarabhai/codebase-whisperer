@@ -1,0 +1,259 @@
+{
+  "nodes": [
+    {
+      "kind": "module",
+      "qualified_name": "sample",
+      "path": "sample.py",
+      "start_line": 1,
+      "end_line": 68
+    },
+    {
+      "kind": "class",
+      "qualified_name": "sample.Config",
+      "path": "sample.py",
+      "start_line": 7,
+      "end_line": 12
+    },
+    {
+      "kind": "class",
+      "qualified_name": "sample.BaseService",
+      "path": "sample.py",
+      "start_line": 14,
+      "end_line": 24
+    },
+    {
+      "kind": "class",
+      "qualified_name": "sample.UserService",
+      "path": "sample.py",
+      "start_line": 26,
+      "end_line": 36
+    },
+    {
+      "kind": "function",
+      "qualified_name": "sample.process_data",
+      "path": "sample.py",
+      "start_line": 38,
+      "end_line": 42
+    },
+    {
+      "kind": "function",
+      "qualified_name": "sample.helper_function",
+      "path": "sample.py",
+      "start_line": 44,
+      "end_line": 46
+    },
+    {
+      "kind": "function",
+      "qualified_name": "sample.calculate_total",
+      "path": "sample.py",
+      "start_line": 49,
+      "end_line": 53
+    },
+    {
+      "kind": "method",
+      "qualified_name": "sample.BaseService.__init__",
+      "path": "sample.py",
+      "start_line": 16,
+      "end_line": 18
+    },
+    {
+      "kind": "method",
+      "qualified_name": "sample.BaseService.get_name",
+      "path": "sample.py",
+      "start_line": 20,
+      "end_line": 21
+    },
+    {
+      "kind": "method",
+      "qualified_name": "sample.BaseService.compute",
+      "path": "sample.py",
+      "start_line": 23,
+      "end_line": 24
+    },
+    {
+      "kind": "method",
+      "qualified_name": "sample.UserService.__init__",
+      "path": "sample.py",
+      "start_line": 28,
+      "end_line": 30
+    },
+    {
+      "kind": "method",
+      "qualified_name": "sample.UserService.get_user",
+      "path": "sample.py",
+      "start_line": 32,
+      "end_line": 33
+    },
+    {
+      "kind": "method",
+      "qualified_name": "sample.UserService.compute",
+      "path": "sample.py",
+      "start_line": 35,
+      "end_line": 36
+    }
+  ],
+  "edges": [
+    {
+      "kind": "CONTAINS",
+      "source": "sample",
+      "target": "sample.Config",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample",
+      "target": "sample.BaseService",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample",
+      "target": "sample.UserService",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample",
+      "target": "sample.process_data",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample",
+      "target": "sample.helper_function",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample",
+      "target": "sample.calculate_total",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample.BaseService",
+      "target": "sample.BaseService.__init__",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample.BaseService",
+      "target": "sample.BaseService.get_name",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample.BaseService",
+      "target": "sample.BaseService.compute",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample.UserService",
+      "target": "sample.UserService.__init__",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample.UserService",
+      "target": "sample.UserService.get_user",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CONTAINS",
+      "source": "sample.UserService",
+      "target": "sample.UserService.compute",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "INHERITS",
+      "source": "sample.UserService",
+      "target": "sample.BaseService",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "IMPORTS",
+      "source": "sample",
+      "target": "os",
+      "resolution": "unresolved",
+      "reason": "external or not in snapshot"
+    },
+    {
+      "kind": "IMPORTS",
+      "source": "sample",
+      "target": "typing.List",
+      "resolution": "unresolved",
+      "reason": "external or not in snapshot"
+    },
+    {
+      "kind": "IMPORTS",
+      "source": "sample",
+      "target": "typing.Optional",
+      "resolution": "unresolved",
+      "reason": "external or not in snapshot"
+    },
+    {
+      "kind": "IMPORTS",
+      "source": "sample",
+      "target": "dataclasses.dataclass",
+      "resolution": "unresolved",
+      "reason": "external or not in snapshot"
+    }
+  ],
+  "test_edges": [
+    {
+      "kind": "CALLS",
+      "source": "test_sample.test_base_service",
+      "target": "sample.BaseService.__init__",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CALLS",
+      "source": "test_sample.test_base_service",
+      "target": "sample.BaseService.get_name",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CALLS",
+      "source": "test_sample.test_base_service",
+      "target": "sample.BaseService.compute",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CALLS",
+      "source": "test_sample.test_user_service",
+      "target": "sample.UserService.__init__",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CALLS",
+      "source": "test_sample.test_user_service",
+      "target": "sample.UserService.get_user",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CALLS",
+      "source": "test_sample.test_user_service",
+      "target": "sample.UserService.compute",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CALLS",
+      "source": "test_sample.test_process_data",
+      "target": "sample.process_data",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CALLS",
+      "source": "test_sample.test_helper_function",
+      "target": "sample.helper_function",
+      "resolution": "resolved"
+    },
+    {
+      "kind": "CALLS",
+      "source": "test_sample.test_calculate_total",
+      "target": "sample.calculate_total",
+      "resolution": "resolved"
+    }
+  ]
+}
