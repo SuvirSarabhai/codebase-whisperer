@@ -1,5 +1,23 @@
 # Progress
 
+## Reduced MVP P4 verification
+
+- Froze the v0.0.1 benchmark against public demo commit
+  `c5ff1bbe5626989dff1eea0262cb7d329cb5588f` and selected NVIDIA NIM with
+  `nvidia/nemotron-3.5-super-vl-120b-a12b` for live Q&A.
+- Saved the [held-out run](eval/results/p4-20261211/limitations.md) with ten
+  questions, four retrieval modes, twelve passing safety cases, the raw
+  answers, and measured results. Six of seven answerable questions received
+  supported answers. All three unanswerable questions abstained.
+- Fixed the 20-ID evidence boundary, serialized Chroma client lifetimes for
+  concurrent requests, and added a staging disk quota and cleanup for public
+  Git clones. Three concurrent searches passed from cold MCP stdio in
+  29 seconds. The two Codex demo calls returned the definition and S03 report.
+- Verified 57 local tests with one intentional fixture skip. GitHub Actions
+  passed clean Linux backend and frontend jobs and the Windows CLI/MCP smoke
+  job for `c6c96b3`. A separate Windows checkout passed the frozen frontend
+  install, type check, and build.
+
 ## Understand workspace layout
 
 - Restyled Understand with a collapsible repository tree, a central question and

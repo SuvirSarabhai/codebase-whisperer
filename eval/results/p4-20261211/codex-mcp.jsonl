@@ -1,0 +1,2 @@
+{"tool":"search_code","snapshot_id":"snap_5e1e0f1eb45b4121","query":"compute","mode":"keyword","k":5,"qualified_name":"math_ops.compute","path":"math_ops.py","start_line":3,"end_line":5,"symbol_id":"sym_f1fd83d55e57fb87"}
+{"tool":"get_change_report","report_id":"report_e159776299ac48e5","rules":["S03"]}

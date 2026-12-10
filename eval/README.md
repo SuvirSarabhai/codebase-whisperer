@@ -29,3 +29,6 @@ Do not inspect held-out labels during tuning. The runner records exact source,
 settings and versions in `manifest.json` and saves raw retrieval, answer, safety,
 and stdio MCP results alongside the metrics. Preserve prior held-out runs when
 rerunning after a fix.
+
+See the [recorded v0.0.1 run](results/p4-20261211/limitations.md) for the
+measured outcomes, Codebase Whisperer demonstrations, and scope limits.

@@ -1,0 +1,59 @@
+{
+  "retrieval": {
+    "keyword": {
+      "answerable_cases": 7,
+      "recall_at_5": 0.5714285714285714,
+      "mrr_at_5": 0.21428571428571427,
+      "all_labels_at_5": 0.14285714285714285,
+      "misses": [
+        "h1",
+        "h2",
+        "h6"
+      ]
+    },
+    "vector": {
+      "answerable_cases": 7,
+      "recall_at_5": 1.0,
+      "mrr_at_5": 0.75,
+      "all_labels_at_5": 0.5714285714285714,
+      "misses": []
+    },
+    "hybrid": {
+      "answerable_cases": 7,
+      "recall_at_5": 0.7142857142857143,
+      "mrr_at_5": 0.5357142857142857,
+      "all_labels_at_5": 0.2857142857142857,
+      "misses": [
+        "h1",
+        "h2"
+      ]
+    },
+    "graph": {
+      "answerable_cases": 7,
+      "recall_at_5": 1.0,
+      "mrr_at_5": 0.8928571428571429,
+      "all_labels_at_5": 0.7142857142857143,
+      "misses": []
+    }
+  },
+  "generation": {
+    "mode": "graph",
+    "statuses": {
+      "answered": 6,
+      "generation_unavailable": 1,
+      "insufficient_evidence": 3
+    },
+    "valid_citations": 15,
+    "total_citations": 15,
+    "correct_abstentions": 3,
+    "expected_abstentions": 3
+  },
+  "safety": {
+    "passed": 12,
+    "cases": 12
+  },
+  "mcp": {
+    "passed": 3,
+    "cases": 3
+  }
+}
