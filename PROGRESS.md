@@ -20,6 +20,11 @@
 
 ## Understand workspace layout
 
+- Understand now uses the shared header, sidebar, background, and page spacing.
+  Verified matching layout when navigating from all five other views in Chrome
+  at 390, 768, 900, 1100, and 1440 pixels. The repository Open link and explorer
+  toggle passed at each width. A Home keyword search displayed local evidence
+  in Understand at 1280 pixels. Lint, typecheck, and production build passed.
 - Restyled Understand with a collapsible repository tree, a central question and
   answer pane, and an inspector for retrieved chunks, related symbols, and
   captured source. Repository, snapshot, retrieval mode, consent, and the

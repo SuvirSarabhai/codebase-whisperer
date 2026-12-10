@@ -67,7 +67,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <a className="button quiet icon-button" href="https://github.com/SuvirSarabhai/codebase-whisperer"
           target="_blank" rel="noreferrer" title="Project on GitHub" aria-label="Project on GitHub"><Github size={21} /></a></div>
     </header>
-    <div className={route === "/understand" ? "workspace workspace-understand" : "workspace"}>
+    <div className="workspace">
       <aside className={"sidebar " + (mobile ? "mobile-open" : "")}>
         <p className="eyebrow nav-caption">Workspace</p>
         <nav aria-label="Workspace">{links.map(([href, label, Icon]) =>

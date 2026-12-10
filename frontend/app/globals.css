@@ -40,6 +40,7 @@
     font-family: "Inter", "Segoe UI", system-ui, sans-serif;
     font-size: 16px;
     scrollbar-color: #40506a #101926;
+    scrollbar-gutter: stable;
   }
   body { background: var(--bg); color: var(--text); line-height: 1.55; font-size: .9375rem; }
   h1, h2, h3, strong { line-height: 1.25; }
@@ -182,7 +183,12 @@
   .backend-state span { color: var(--muted); }
   .backend-state .button { min-height: 28px; padding: 3px 5px; }
   .main { min-width: 0; background: radial-gradient(66rem 33rem at 60% -6rem, #182139 0%, transparent 78%), var(--bg); }
-  .page-body { display: flex; flex-direction: column; gap: var(--gap); width: min(100%, 1610px); margin: 0 auto; padding: 28px clamp(16px, 2.2vw, 36px) 36px; }
+  .page-body {
+    --page-top: 28px;
+    --page-bottom: 36px;
+    display: flex; flex-direction: column; gap: var(--gap); width: min(100%, 1610px); margin: 0 auto;
+    padding: var(--page-top) clamp(16px, 2.2vw, 36px) var(--page-bottom);
+  }
   .page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
   .page-heading p { margin-top: 5px; color: var(--muted); }
   .split, .split-preview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
@@ -221,26 +227,13 @@
   .toolbar { padding: 13px 16px; display: flex; align-items: center; gap: 13px 20px; flex-wrap: wrap; }
   .toolbar > .picker { flex: 1 1 360px; }
   .toolbar > .context-line { flex: 1 1 270px; align-self: flex-end; min-height: 41px; }
-  body:has(.workspace-understand) { --top: 51px; }
-  .workspace.workspace-understand { grid-template-columns: clamp(158px, 13vw, 192px) minmax(0, 1fr); }
-  .workspace-understand .sidebar { gap: 13px; padding: 13px 10px; }
-  .workspace-understand .sidebar nav a { min-height: 34px; padding: 5px 8px; gap: 8px; font-size: .8rem; }
-  .workspace-understand .sidebar nav a svg { width: 16px; }
-  .workspace-understand .sidebar-context { padding: 13px 6px 0; grid-template-columns: minmax(0, 1fr); }
-  .workspace-understand .context-snapshot code { min-width: 0; }
-  .workspace-understand .main { background: radial-gradient(60rem 38rem at 68% 0%, #111924, transparent 80%), #0b1119; }
-  .workspace-understand .page-body { width: 100%; max-width: 1920px; padding: 12px; }
   .understand-grid {
     --pane-gap: 12px;
-    --radius: 8px;
-    --surface: #101720;
-    --line: #27313e;
-    --line-bright: #3b4656;
     display: grid;
     grid-template-columns: minmax(170px, .65fr) minmax(0, 1.5fr) minmax(275px, 1.1fr);
     grid-template-rows: minmax(0, 1fr) auto;
     grid-template-areas: "files conversation inspector" "files dock dock";
-    height: max(570px, calc(100dvh - var(--top) - 24px));
+    height: max(570px, calc(100dvh - var(--top) - var(--page-top) - var(--page-bottom)));
     gap: var(--pane-gap);
   }
   .understand-grid[data-explorer-collapsed="true"] { grid-template-columns: 43px minmax(0, 1.5fr) minmax(275px, 1.1fr); }
@@ -427,7 +420,7 @@
     [data-explorer-collapsed="true"] .explorer .panel-heading { justify-content: flex-end; padding-inline: 9px; }
   }
   @media (max-width: 860px) {
-    .workspace, .workspace.workspace-understand { grid-template-columns: minmax(0, 1fr); }
+    .workspace { grid-template-columns: minmax(0, 1fr); }
     .menu-toggle { display: inline-flex; }
     .sidebar { display: none; position: fixed; left: 0; z-index: 4; width: min(280px, 80vw); box-shadow: 0 15px 40px #0009; }
     .sidebar.mobile-open { display: flex; }
