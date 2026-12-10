@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import os
-import tokenize
-from dataclasses import dataclass, field
+from collections import Counter, deque
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,23 +18,22 @@ import networkx as nx
 
 from whisperer.contracts import (
     Chunk,
+    ChunkId,
     Edge,
+    EdgeId,
     EdgeKind,
     ManifestEntry,
     Node,
     NodeKind,
     Resolution,
-    Snapshot,
     SnapshotId,
     SymbolId,
-    WhispererError,
-    ErrorCode,
 )
-
 
 # ──────────────────────────────────────────────────────────────────────
 # AST visitor for definition collection (pass 1)
 # ──────────────────────────────────────────────────────────────────────
+
 
 @dataclass(slots=True)
 class Definition:
@@ -58,9 +56,7 @@ class DefinitionCollector(ast.NodeVisitor):
         self._current_class: str | None = None
 
     def _qualified(self, name: str) -> str:
-        parts = [self.module_name]
-        if self._current_class:
-            parts.append(self._current_class)
+        parts = [self._current_class or self.module_name]
         parts.append(name)
         return ".".join(parts)
 
@@ -69,29 +65,33 @@ class DefinitionCollector(ast.NodeVisitor):
         end_line = 1
         if node.body:
             last_node = node.body[-1]
-            end_line = getattr(last_node, 'end_lineno', None) or getattr(last_node, 'lineno', 1)
-        self.definitions.append(Definition(
-            qualified_name=self.module_name,
-            kind=NodeKind.MODULE,
-            path=self.module_path,
-            start_line=1,
-            end_line=end_line,
-            signature={},
-            node=node,
-        ))
+            end_line = getattr(last_node, "end_lineno", None) or getattr(last_node, "lineno", 1)
+        self.definitions.append(
+            Definition(
+                qualified_name=self.module_name,
+                kind=NodeKind.MODULE,
+                path=self.module_path,
+                start_line=1,
+                end_line=end_line,
+                signature={},
+                node=node,
+            )
+        )
         self.generic_visit(node)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         qual = self._qualified(node.name)
-        self.definitions.append(Definition(
-            qualified_name=qual,
-            kind=NodeKind.CLASS,
-            path=self.module_path,
-            start_line=node.lineno,
-            end_line=node.end_lineno or node.lineno,
-            signature={"bases": [self._get_name(b) for b in node.bases]},
-            node=node,
-        ))
+        self.definitions.append(
+            Definition(
+                qualified_name=qual,
+                kind=NodeKind.CLASS,
+                path=self.module_path,
+                start_line=node.lineno,
+                end_line=node.end_lineno or node.lineno,
+                signature={"bases": [self._get_name(b) for b in node.bases]},
+                node=node,
+            )
+        )
         prev = self._current_class
         self._current_class = qual
         self.generic_visit(node)
@@ -100,16 +100,17 @@ class DefinitionCollector(ast.NodeVisitor):
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         qual = self._qualified(node.name)
         kind = NodeKind.METHOD if self._current_class else NodeKind.FUNCTION
-        self.definitions.append(Definition(
-            qualified_name=qual,
-            kind=kind,
-            path=self.module_path,
-            start_line=node.lineno,
-            end_line=node.end_lineno or node.lineno,
-            signature=self._extract_signature(node),
-            node=node,
-        ))
-        self.generic_visit(node)
+        self.definitions.append(
+            Definition(
+                qualified_name=qual,
+                kind=kind,
+                path=self.module_path,
+                start_line=node.lineno,
+                end_line=node.end_lineno or node.lineno,
+                signature=self._extract_signature(node),
+                node=node,
+            )
+        )
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         self.visit_FunctionDef(node)
@@ -124,6 +125,7 @@ class DefinitionCollector(ast.NodeVisitor):
     def _extract_signature(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, Any]:
         args = node.args
         return {
+            "decorated": bool(node.decorator_list),
             "posonly": [a.arg for a in args.posonlyargs],
             "args": [a.arg for a in args.args],
             "kwonly": [a.arg for a in args.kwonlyargs],
@@ -146,6 +148,7 @@ class DefinitionCollector(ast.NodeVisitor):
 # Import and call resolution (pass 2)
 # ──────────────────────────────────────────────────────────────────────
 
+
 @dataclass(slots=True)
 class ResolvedEdge:
     source_qual: str
@@ -155,6 +158,35 @@ class ResolvedEdge:
     path: str
     span: tuple[int, int]
     reason: str | None = None
+    reference: str | None = None
+    call_arguments: tuple[int, tuple[str, ...]] | None = None
+
+
+def _bound_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    """Conservatively collect names that can shadow direct references."""
+    names = set()
+    if not isinstance(scope, ast.Module):
+        names.update(arg.arg for arg in ast.walk(scope.args) if isinstance(arg, ast.arg))
+    pending = list(scope.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if not isinstance(scope, ast.Module):
+                names.add(node.name)
+            continue
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names.add(node.id)
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if not isinstance(scope, ast.Module):
+                names.update(alias.asname or alias.name.split(".")[0] for alias in node.names)
+        if isinstance(node, ast.ExceptHandler) and node.name:
+            names.add(node.name)
+        if isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            names.add(node.name)
+        if isinstance(node, ast.MatchMapping) and node.rest:
+            names.add(node.rest)
+        pending.extend(ast.iter_child_nodes(node))
+    return names
 
 
 class ResolutionVisitor(ast.NodeVisitor):
@@ -179,9 +211,13 @@ class ResolutionVisitor(ast.NodeVisitor):
         self._current_function: str | None = None
 
     def visit_Import(self, node: ast.Import) -> None:
+        if self._current_function or self._current_class:
+            return
         for alias in node.names:
             mod_name = alias.name
             as_name = alias.asname or alias.name.split(".")[0]
+            if as_name in self._imports or as_name in self._from_imports:
+                self._local_names.add(as_name)
             self._imports[as_name] = mod_name
             # Check if internal
             target_qual = None
@@ -195,32 +231,38 @@ class ResolutionVisitor(ast.NodeVisitor):
                 # Package import - unresolved for now
                 resolution = Resolution.UNRESOLVED
                 reason = "package import not resolved to single target"
-            self.edges.append(ResolvedEdge(
-                source_qual=self.module_name,
-                target_qual=target_qual,
-                kind=EdgeKind.IMPORTS,
-                resolution=resolution,
-                path=self.module_path,
-                span=(node.lineno, node.end_lineno or node.lineno),
-                reason=reason,
-            ))
+            self.edges.append(
+                ResolvedEdge(
+                    source_qual=self.module_name,
+                    target_qual=target_qual,
+                    kind=EdgeKind.IMPORTS,
+                    resolution=resolution,
+                    path=self.module_path,
+                    span=(node.lineno, node.end_lineno or node.lineno),
+                    reason=reason,
+                    reference=mod_name,
+                )
+            )
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        if node.module is None:
-            # Relative import without module
-            self.generic_visit(node)
+        if self._current_function or self._current_class:
             return
-
-        level = node.level
-        base_module = self.module_name
-        for _ in range(level):
-            base_module = ".".join(base_module.split(".")[:-1])
-        full_module = f"{base_module}.{node.module}" if base_module else node.module
+        package = (
+            self.module_name.split(".")[:-1]
+            if not self.module_path.endswith("/__init__.py")
+            else self.module_name.split(".")
+        )
+        if node.level > len(package):
+            return
+        prefix = package[: len(package) - node.level + 1] if node.level else []
+        full_module = ".".join([*prefix, *([node.module] if node.module else [])])
 
         for alias in node.names:
             imported_name = alias.name
             as_name = alias.asname or imported_name
+            if as_name in self._imports or as_name in self._from_imports:
+                self._local_names.add(as_name)
             self._from_imports[as_name] = (full_module, imported_name)
 
             # Resolve
@@ -231,93 +273,84 @@ class ResolutionVisitor(ast.NodeVisitor):
                 resolution = Resolution.RESOLVED
                 reason = None
             elif full_module in self.all_defs:
-                # Module exists, symbol might be in it
-                resolution = Resolution.INFERRED
-                reason = "module resolved, symbol inferred"
-            self.edges.append(ResolvedEdge(
-                source_qual=self.module_name,
-                target_qual=target_qual if resolution != Resolution.UNRESOLVED else None,
-                kind=EdgeKind.IMPORTS,
-                resolution=resolution,
-                path=self.module_path,
-                span=(node.lineno, node.end_lineno or node.lineno),
-                reason=reason,
-            ))
+                reason = "internal symbol missing"
+            self.edges.append(
+                ResolvedEdge(
+                    source_qual=self.module_name,
+                    target_qual=target_qual if resolution != Resolution.UNRESOLVED else None,
+                    kind=EdgeKind.IMPORTS,
+                    resolution=resolution,
+                    path=self.module_path,
+                    span=(node.lineno, node.end_lineno or node.lineno),
+                    reason=reason,
+                    reference=target_qual,
+                )
+            )
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
-        # Only resolve direct named calls and module-qualified calls
         func = node.func
-
-        # Determine source qualified name (current function or class method)
-        source_qual = self._current_function or self.module_name
-
-        if isinstance(func, ast.Name):
-            name = func.id
-            # Check if it's a local definition
-            if name in self.current_file_defs:
-                target = self.current_file_defs[name].qualified_name
-                resolution = Resolution.RESOLVED
-                reason = None
-            elif name in self._from_imports:
-                mod, imported = self._from_imports[name]
-                target = f"{mod}.{imported}"
-                resolution = Resolution.RESOLVED if target in self.all_defs else Resolution.INFERRED
-                reason = None if resolution == Resolution.RESOLVED else "inferred from import"
-            elif name in self._imports:
-                # Module name used as callable - unresolved
-                resolution = Resolution.UNRESOLVED
-                reason = "module used as callable"
-                target = None
+        target = None
+        reference = None
+        reason = "unsupported call"
+        if isinstance(func, ast.Name) and func.id not in self._local_names:
+            if func.id in self.current_file_defs and func.id not in self._from_imports:
+                reference = self.current_file_defs[func.id].qualified_name
+            elif func.id in self._from_imports:
+                reference = ".".join(self._from_imports[func.id])
             else:
-                # Could be builtin or external
-                resolution = Resolution.UNRESOLVED
-                reason = "not a known internal symbol"
-                target = None
+                prefix = self.module_name + "." + func.id
+                reference = prefix if func.id not in self._imports else None
+        elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            base = func.value.id
+            if base in self._imports and base not in self._local_names:
+                reference = f"{self._imports[base]}.{func.attr}"
 
-            self.edges.append(ResolvedEdge(
-                source_qual=source_qual,
+        if reference in self.all_defs:
+            target = reference
+            reason = None
+        elif reference:
+            reason = "internal symbol missing"
+
+        arguments = None
+        if not any(isinstance(arg, ast.Starred) for arg in node.args) and all(
+            keyword.arg is not None for keyword in node.keywords
+        ):
+            arguments = (len(node.args), tuple(keyword.arg for keyword in node.keywords))
+        self.edges.append(
+            ResolvedEdge(
+                source_qual=self._current_function or self.module_name,
                 target_qual=target,
                 kind=EdgeKind.CALLS,
-                resolution=resolution,
+                resolution=Resolution.RESOLVED if target else Resolution.UNRESOLVED,
                 path=self.module_path,
                 span=(node.lineno, node.end_lineno or node.lineno),
                 reason=reason,
-            ))
-
-        elif isinstance(func, ast.Attribute):
-            # Module-qualified call like module.func()
-            if isinstance(func.value, ast.Name):
-                mod_name = func.value.id
-                attr_name = func.attr
-                if mod_name in self._imports:
-                    full_mod = self._imports[mod_name]
-                    target = f"{full_mod}.{attr_name}"
-                    resolution = Resolution.RESOLVED if target in self.all_defs else Resolution.INFERRED
-                    reason = None if resolution == Resolution.RESOLVED else "inferred from module import"
-                    self.edges.append(ResolvedEdge(
-                        source_qual=source_qual,
-                        target_qual=target if resolution != Resolution.UNRESOLVED else None,
-                        kind=EdgeKind.CALLS,
-                        resolution=resolution,
-                        path=self.module_path,
-                        span=(node.lineno, node.end_lineno or node.lineno),
-                        reason=reason,
-                    ))
-
+                reference=reference,
+                call_arguments=arguments,
+            )
+        )
         self.generic_visit(node)
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        # Lambda parameters introduce a separate lexical scope.
+        return
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        return
+
+    visit_SetComp = visit_DictComp = visit_GeneratorExp = visit_ListComp
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        # Track local names to detect shadowing
-        self._local_names.add(node.name)
-
-        # Track current function for call resolution
-        func_qual = f"{self.module_name}.{node.name}" if self._current_class is None else f"{self._current_class}.{node.name}"
-        prev_func = self._current_function
-        self._current_function = func_qual
-
-        self.generic_visit(node)
-        self._current_function = prev_func
+        if self._current_function is not None:
+            return
+        previous = self._local_names
+        self._local_names = previous | _bound_names(node)
+        self._current_function = f"{self._current_class or self.module_name}.{node.name}"
+        for statement in node.body:
+            self.visit(statement)
+        self._current_function = None
+        self._local_names = previous
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         self.visit_FunctionDef(node)
@@ -330,10 +363,13 @@ class ResolutionVisitor(ast.NodeVisitor):
         return ""
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        self._local_names.add(node.name)
 
         # Resolve INHERITS edges for base classes
-        class_qual = f"{self.module_name}.{node.name}" if self._current_class is None else f"{self._current_class}.{node.name}"
+        class_qual = (
+            f"{self.module_name}.{node.name}"
+            if self._current_class is None
+            else f"{self._current_class}.{node.name}"
+        )
         prev_class = self._current_class
         self._current_class = class_qual
 
@@ -352,25 +388,33 @@ class ResolutionVisitor(ast.NodeVisitor):
             elif base_name in self._from_imports:
                 mod, imported = self._from_imports[base_name]
                 target_qual = f"{mod}.{imported}"
-                resolution = Resolution.RESOLVED if target_qual in self.all_defs else Resolution.INFERRED
+                resolution = (
+                    Resolution.RESOLVED if target_qual in self.all_defs else Resolution.INFERRED
+                )
                 reason = None if resolution == Resolution.RESOLVED else "inferred from import"
             elif base_name in self._imports:
                 # Base class from module import
                 full_mod = self._imports[base_name]
                 target_qual = f"{full_mod}.{base_name}"
-                resolution = Resolution.RESOLVED if target_qual in self.all_defs else Resolution.INFERRED
-                reason = None if resolution == Resolution.RESOLVED else "inferred from module import"
+                resolution = (
+                    Resolution.RESOLVED if target_qual in self.all_defs else Resolution.INFERRED
+                )
+                reason = (
+                    None if resolution == Resolution.RESOLVED else "inferred from module import"
+                )
 
             if target_qual:
-                self.edges.append(ResolvedEdge(
-                    source_qual=class_qual,
-                    target_qual=target_qual if resolution != Resolution.UNRESOLVED else None,
-                    kind=EdgeKind.INHERITS,
-                    resolution=resolution,
-                    path=self.module_path,
-                    span=(node.lineno, node.end_lineno or node.lineno),
-                    reason=reason,
-                ))
+                self.edges.append(
+                    ResolvedEdge(
+                        source_qual=class_qual,
+                        target_qual=target_qual if resolution != Resolution.UNRESOLVED else None,
+                        kind=EdgeKind.INHERITS,
+                        resolution=resolution,
+                        path=self.module_path,
+                        span=(node.lineno, node.end_lineno or node.lineno),
+                        reason=reason,
+                    )
+                )
 
         self.generic_visit(node)
         self._current_class = prev_class
@@ -385,6 +429,7 @@ class ResolutionVisitor(ast.NodeVisitor):
 # ──────────────────────────────────────────────────────────────────────
 # Graph building and persistence
 # ──────────────────────────────────────────────────────────────────────
+
 
 @dataclass(slots=True)
 class GraphBuildResult:
@@ -401,7 +446,9 @@ def _make_symbol_id(qualified_name: str, kind: NodeKind, path: str) -> SymbolId:
     return f"sym_{hashlib.sha256(content.encode()).hexdigest()[:16]}"
 
 
-def _make_edge_id(source: SymbolId, target: SymbolId | None, kind: EdgeKind, path: str, span: tuple[int, int]) -> EdgeId:
+def _make_edge_id(
+    source: SymbolId, target: SymbolId | None, kind: EdgeKind, path: str, span: tuple[int, int]
+) -> EdgeId:
     """Create deterministic edge ID."""
     target_str = target or "unresolved"
     content = f"{source}:{target_str}:{kind.value}:{path}:{span[0]}:{span[1]}"
@@ -429,11 +476,13 @@ def build_graph(
     # Pass 1: collect all definitions
     all_defs: dict[str, Definition] = {}
     file_defs: dict[str, list[Definition]] = {}
+    trees = {}
+    sources = {}
 
     for entry in manifest:
         if entry.kind != "python":
             continue
-        abs_path = repo_root / entry.relative_path
+        abs_path = Path(entry.immutable_location)
         if not abs_path.exists():
             diagnostics.append(f"Source file missing: {entry.relative_path}")
             continue
@@ -453,13 +502,23 @@ def build_graph(
             diagnostics.append(f"Parse error in {entry.relative_path}: {e}")
             continue
 
-        module_name = entry.relative_path.replace("/", ".").removesuffix(".py")
+        module_name = (
+            entry.relative_path.removesuffix("/__init__.py").replace("/", ".").removesuffix(".py")
+        )
+        trees[entry.relative_path] = (tree, module_name)
+        sources[entry.relative_path] = source
         collector = DefinitionCollector(entry.relative_path, module_name)
         collector.visit(tree)
 
         for defn in collector.definitions:
             all_defs[defn.qualified_name] = defn
             file_defs.setdefault(entry.relative_path, []).append(defn)
+
+    counts = Counter(d.qualified_name for definitions in file_defs.values() for d in definitions)
+    for name, count in counts.items():
+        if count > 1:
+            diagnostics.append(f"Ambiguous definition: {name}")
+            del all_defs[name]
 
     # Create nodes and build qualified_name -> symbol_id lookup
     qual_to_symbol_id: dict[str, SymbolId] = {}
@@ -475,9 +534,41 @@ def build_graph(
             start_line=defn.start_line,
             end_line=defn.end_line,
             signature=defn.signature,
+            fingerprint=hashlib.sha256(ast.dump(defn.node).encode()).hexdigest(),
         )
         nodes.append(node)
         graph.add_node(symbol_id, node=node)
+
+    for path, (_, module_name) in trees.items():
+        module_id = qual_to_symbol_id.get(module_name)
+        if module_id is None:
+            continue
+        file_id = _make_symbol_id(path, NodeKind.FILE, path)
+        span = (1, max(1, len(sources[path].splitlines())))
+        file_node = Node(
+            snapshot_id=snapshot_id,
+            symbol_id=file_id,
+            kind=NodeKind.FILE,
+            qualified_name=path,
+            path=path,
+            start_line=span[0],
+            end_line=span[1],
+            fingerprint=graph.nodes[module_id]["node"].fingerprint,
+        )
+        edge = Edge(
+            edge_id=_make_edge_id(file_id, module_id, EdgeKind.CONTAINS, path, span),
+            snapshot_id=snapshot_id,
+            source_id=file_id,
+            target_id=module_id,
+            kind=EdgeKind.CONTAINS,
+            resolution=Resolution.RESOLVED,
+            path=path,
+            span=span,
+        )
+        nodes.append(file_node)
+        edges.append(edge)
+        graph.add_node(file_id, node=file_node)
+        graph.add_edge(file_id, module_id, key=edge.edge_id, edge=edge)
 
     # Add CONTAINS edges (module->classes/functions, class->methods)
     for defn in all_defs.values():
@@ -487,7 +578,13 @@ def build_graph(
             parent_qual = ".".join(parts[:-1])
             if parent_qual in qual_to_symbol_id:
                 parent_id = qual_to_symbol_id[parent_qual]
-                edge_id = _make_edge_id(parent_id, symbol_id, EdgeKind.CONTAINS, defn.path, (defn.start_line, defn.end_line))
+                edge_id = _make_edge_id(
+                    parent_id,
+                    symbol_id,
+                    EdgeKind.CONTAINS,
+                    defn.path,
+                    (defn.start_line, defn.end_line),
+                )
                 edge = Edge(
                     edge_id=edge_id,
                     snapshot_id=snapshot_id,
@@ -502,31 +599,23 @@ def build_graph(
                 graph.add_edge(parent_id, symbol_id, key=edge_id, edge=edge)
 
     # Pass 2: resolve edges
-    for entry in manifest:
-        if entry.kind != "python":
-            continue
-        abs_path = repo_root / entry.relative_path
-        if not abs_path.exists():
-            continue
-
-        try:
-            source = abs_path.read_text(encoding="utf-8")
-        except Exception:
-            continue
-
-        try:
-            tree = ast.parse(source, filename=entry.relative_path)
-        except SyntaxError:
-            continue
-
-        module_name = entry.relative_path.replace("/", ".").removesuffix(".py")
-        current_defs = {d.qualified_name.split(".")[-1]: d for d in file_defs.get(entry.relative_path, [])}
+    for path, (tree, module_name) in trees.items():
+        current_defs = {
+            d.qualified_name.rsplit(".", 1)[-1]: d
+            for d in file_defs[path]
+            if d.qualified_name.rpartition(".")[0] == module_name and d.qualified_name in all_defs
+        }
         visitor = ResolutionVisitor(
-            module_path=entry.relative_path,
+            module_path=path,
             module_name=module_name,
             all_defs=all_defs,
             current_file_defs=current_defs,
         )
+        visitor._local_names = _bound_names(tree) | {
+            name.rsplit(".", 1)[-1]
+            for name, count in counts.items()
+            if count > 1 and name.rpartition(".")[0] == module_name
+        }
         visitor.visit(tree)
 
         for redge in visitor.edges:
@@ -542,7 +631,7 @@ def build_graph(
             if source_id is None:
                 continue
 
-            edge_id = _make_edge_id(source_id, actual_target_id, redge.kind, entry.relative_path, redge.span)
+            edge_id = _make_edge_id(source_id, actual_target_id, redge.kind, path, redge.span)
             edge = Edge(
                 edge_id=edge_id,
                 snapshot_id=snapshot_id,
@@ -553,20 +642,17 @@ def build_graph(
                 path=redge.path,
                 span=redge.span,
                 reason=redge.reason,
+                reference=redge.reference,
+                call_arguments=redge.call_arguments,
             )
             edges.append(edge)
-            if actual_target_id:
+            if actual_target_id and edge.resolution == Resolution.RESOLVED:
                 graph.add_edge(source_id, actual_target_id, key=edge_id, edge=edge)
 
     # Create chunks for Python symbols
     for defn in all_defs.values():
-        abs_path = repo_root / defn.path
-        try:
-            source = abs_path.read_text(encoding="utf-8")
-            lines = source.splitlines()
-            chunk_text = "\n".join(lines[defn.start_line - 1:defn.end_line])
-        except Exception:
-            chunk_text = ""
+        lines = sources[defn.path].splitlines()
+        chunk_text = "\n".join(lines[defn.start_line - 1 : defn.end_line])
 
         chunk_id = _make_chunk_id(snapshot_id, defn.path, defn.start_line, defn.end_line)
         chunk = Chunk(
@@ -594,6 +680,7 @@ def build_graph(
 # Query functions
 # ──────────────────────────────────────────────────────────────────────
 
+
 def query_definition(graph: nx.MultiDiGraph, symbol_id: SymbolId) -> Node | None:
     """Get node by symbol ID."""
     if symbol_id in graph:
@@ -601,63 +688,57 @@ def query_definition(graph: nx.MultiDiGraph, symbol_id: SymbolId) -> Node | None
     return None
 
 
-def query_callers(graph: nx.MultiDiGraph, symbol_id: SymbolId, depth: int = 3, limit: int = 200) -> tuple[list[Node], list[Edge]]:
-    """Reverse BFS to find callers."""
-    if symbol_id not in graph:
+def _bounded_query(
+    graph: nx.MultiDiGraph,
+    symbol_id: SymbolId,
+    depth: int,
+    limit: int,
+    *,
+    reverse: bool,
+) -> tuple[list[Node], list[Edge]]:
+    if symbol_id not in graph or limit < 1 or depth < 1:
         return [], []
-
-    visited = set()
-    result_nodes = []
-    result_edges = []
-    frontier = [(symbol_id, 0)]
-
-    while frontier and len(result_nodes) < limit:
-        current, dist = frontier.pop(0)
-        if current in visited or dist > depth:
+    kinds = {EdgeKind.CALLS} if reverse else {EdgeKind.CALLS, EdgeKind.IMPORTS}
+    seen = {symbol_id}
+    queue = deque([(symbol_id, 0)])
+    nodes: list[Node] = []
+    edges: list[Edge] = []
+    while queue:
+        current, distance = queue.popleft()
+        if distance >= min(depth, 5):
             continue
-        visited.add(current)
+        neighbors = graph.predecessors(current) if reverse else graph.successors(current)
+        for neighbor in sorted(neighbors):
+            start, stop = (neighbor, current) if reverse else (current, neighbor)
+            relations = [
+                item["edge"]
+                for item in graph.get_edge_data(start, stop).values()
+                if item["edge"].resolution == Resolution.RESOLVED and item["edge"].kind in kinds
+            ]
+            if not relations or neighbor in seen:
+                continue
+            seen.add(neighbor)
+            nodes.append(graph.nodes[neighbor]["node"])
+            edges.append(min(relations, key=lambda edge: edge.edge_id))
+            if len(nodes) >= min(limit, 200):
+                return nodes, edges
+            queue.append((neighbor, distance + 1))
+    return nodes, edges
 
-        for pred in graph.predecessors(current):
-            edge_data = graph.get_edge_data(pred, current)
-            if edge_data:
-                for edge in edge_data.values():
-                    if edge.get("edge", {}).kind == EdgeKind.CALLS:
-                        result_edges.append(edge["edge"])
-                        if pred not in visited:
-                            pred_node = graph.nodes[pred].get("node")
-                            if pred_node:
-                                result_nodes.append(pred_node)
-                            frontier.append((pred, dist + 1))
 
-    return result_nodes, result_edges
+def query_callers(
+    graph: nx.MultiDiGraph,
+    symbol_id: SymbolId,
+    depth: int = 3,
+    limit: int = 200,
+) -> tuple[list[Node], list[Edge]]:
+    return _bounded_query(graph, symbol_id, depth, limit, reverse=True)
 
 
-def query_dependencies(graph: nx.MultiDiGraph, symbol_id: SymbolId, depth: int = 3, limit: int = 200) -> tuple[list[Node], list[Edge]]:
-    """Forward BFS to find dependencies (callees, imports)."""
-    if symbol_id not in graph:
-        return [], []
-
-    visited = set()
-    result_nodes = []
-    result_edges = []
-    frontier = [(symbol_id, 0)]
-
-    while frontier and len(result_nodes) < limit:
-        current, dist = frontier.pop(0)
-        if current in visited or dist > depth:
-            continue
-        visited.add(current)
-
-        for succ in graph.successors(current):
-            edge_data = graph.get_edge_data(current, succ)
-            if edge_data:
-                for edge in edge_data.values():
-                    if edge.get("edge", {}).kind in (EdgeKind.CALLS, EdgeKind.IMPORTS):
-                        result_edges.append(edge["edge"])
-                        if succ not in visited:
-                            succ_node = graph.nodes[succ].get("node")
-                            if succ_node:
-                                result_nodes.append(succ_node)
-                            frontier.append((succ, dist + 1))
-
-    return result_nodes, result_edges
+def query_dependencies(
+    graph: nx.MultiDiGraph,
+    symbol_id: SymbolId,
+    depth: int = 3,
+    limit: int = 200,
+) -> tuple[list[Node], list[Edge]]:
+    return _bounded_query(graph, symbol_id, depth, limit, reverse=False)

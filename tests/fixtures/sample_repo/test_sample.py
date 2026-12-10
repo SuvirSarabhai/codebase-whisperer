@@ -1,7 +1,14 @@
 """Tests for sample module."""
 
 import pytest
-from sample import Config, BaseService, UserService, process_data, helper_function, calculate_total
+from sample import (
+    BaseService,
+    Config,
+    UserService,
+    calculate_total,
+    helper_function,
+    process_data,
+)
 
 
 def test_config_defaults():

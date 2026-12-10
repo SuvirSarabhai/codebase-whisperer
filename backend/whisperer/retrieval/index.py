@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import chromadb
 
@@ -15,12 +12,12 @@ from whisperer.contracts import (
     Chunk,
     SnapshotId,
 )
-from .chunking import ChunkResult
 
 
 @dataclass(frozen=True)
 class IndexResult:
     """Result of index building."""
+
     fts_count: int
     chroma_count: int
     diagnostics: dict[str, list[str]]
@@ -116,7 +113,8 @@ def build_indexes(
             )
             conn.execute(
                 """
-                INSERT INTO chunk_metadata (chunk_id, snapshot_id, path, start_line, end_line, symbol_id, content_hash)
+                INSERT INTO chunk_metadata (chunk_id, snapshot_id, path, start_line,
+                                            end_line, symbol_id, content_hash)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (

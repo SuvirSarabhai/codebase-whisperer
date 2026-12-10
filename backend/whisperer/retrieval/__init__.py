@@ -7,29 +7,31 @@ Implements FR-02, FR-04, FR-06 per Document 01.
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
-import tempfile
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import chromadb
-from chromadb.config import Settings
-from sentence_transformers import SentenceTransformer
+if TYPE_CHECKING:
+    import chromadb
+    from sentence_transformers import SentenceTransformer
 
 from whisperer.contracts import (
     Chunk,
     ChunkId,
     Edge,
     EdgeKind,
+    ManifestEntry,
     Node,
-    RetrievalMode,
+    NodeKind,
     Resolution,
+    RetrievalMode,
     Snapshot,
     SnapshotId,
     SymbolId,
 )
-
 
 # ──────────────────────────────────────────────────────────────────────
 # Configuration
@@ -51,6 +53,7 @@ FINAL_EVIDENCE_CAP = 8
 # Chunker
 # ──────────────────────────────────────────────────────────────────────
 
+
 @dataclass(slots=True)
 class ChunkResult:
     chunks: list[Chunk]
@@ -59,7 +62,7 @@ class ChunkResult:
 
 def _split_long_chunk(text: str, max_lines: int, overlap: int) -> list[tuple[int, int, str]]:
     """Split text into overlapping line ranges."""
-    lines = text.splitlines()
+    lines = text.splitlines(keepends=True)
     if len(lines) <= max_lines:
         return [(1, len(lines), text)]
 
@@ -67,7 +70,7 @@ def _split_long_chunk(text: str, max_lines: int, overlap: int) -> list[tuple[int
     start = 0
     while start < len(lines):
         end = min(start + max_lines, len(lines))
-        chunk_text = "\n".join(lines[start:end])
+        chunk_text = "".join(lines[start:end])
         chunks.append((start + 1, end, chunk_text))
         if end == len(lines):
             break
@@ -79,46 +82,71 @@ def create_chunks(
     snapshot_id: SnapshotId,
     nodes: list[Node],
     repo_root: Path,
+    manifest: list[ManifestEntry] | None = None,
 ) -> ChunkResult:
     """Create source-span chunks for Python symbols and Markdown headings."""
     chunks: list[Chunk] = []
     diagnostics: list[str] = []
 
-    for node in nodes:
-        abs_path = repo_root / node.path
-        if not abs_path.exists():
-            diagnostics.append(f"Source missing for chunking: {node.path}")
-            continue
+    entries = {entry.relative_path: entry for entry in manifest or []}
+    spans = [
+        (node.path, node.start_line, node.end_line, node.symbol_id)
+        for node in nodes
+        if node.kind != NodeKind.FILE
+    ]
+    spans.extend(
+        (entry.relative_path, 1, None, None)
+        for entry in entries.values()
+        if entry.kind == "markdown"
+    )
+    sources = {}
+    for path, start, end, symbol_id in spans:
+        if path not in sources:
+            try:
+                source_path = (
+                    Path(entries[path].immutable_location)
+                    if manifest is not None
+                    else repo_root / path
+                )
+                sources[path] = source_path.read_bytes().decode("utf-8").splitlines(keepends=True)
+            except (OSError, UnicodeError, KeyError):
+                diagnostics.append(f"Cannot read captured source: {path}")
+                sources[path] = []
+        lines = sources[path]
+        if symbol_id is None:
+            boundaries = sorted(
+                {0, len(lines), *(i for i, line in enumerate(lines) if line.startswith("#"))}
+            )
+            sections = [
+                (offset + 1, "".join(lines[offset:stop]))
+                for offset, stop in zip(boundaries, boundaries[1:], strict=False)
+            ]
+        else:
+            sections = [(start, "".join(lines[start - 1 : end]))]
+        for start, chunk_text in sections:
+            if len(chunk_text.strip()) == 0:
+                continue
 
-        try:
-            source = abs_path.read_text(encoding="utf-8")
-        except Exception as e:
-            diagnostics.append(f"Cannot read {node.path} for chunking: {e}")
-            continue
-
-        lines = source.splitlines()
-        start = max(1, node.start_line)
-        end = min(len(lines), node.end_line)
-        chunk_text = "\n".join(lines[start - 1:end])
-
-        if len(chunk_text.strip()) == 0:
-            continue
-
-        for c_start, c_end, c_text in _split_long_chunk(chunk_text, CHUNK_MAX_LINES, CHUNK_OVERLAP_LINES):
-            # Convert to absolute line numbers
-            abs_start = node.start_line + c_start - 1
-            abs_end = node.start_line + c_end - 1
-            chunk_id = f"chunk_{hashlib.sha256(f'{snapshot_id}:{node.path}:{abs_start}:{abs_end}'.encode()).hexdigest()[:16]}"
-            chunks.append(Chunk(
-                chunk_id=chunk_id,
-                snapshot_id=snapshot_id,
-                path=node.path,
-                start_line=abs_start,
-                end_line=abs_end,
-                symbol_id=node.symbol_id,
-                content_hash=hashlib.sha256(c_text.encode()).hexdigest(),
-                text=c_text,
-            ))
+            for c_start, c_end, c_text in _split_long_chunk(
+                chunk_text, CHUNK_MAX_LINES, CHUNK_OVERLAP_LINES
+            ):
+                # Convert to absolute line numbers
+                abs_start = start + c_start - 1
+                abs_end = start + c_end - 1
+                identity = f"{snapshot_id}:{path}:{abs_start}:{abs_end}:{symbol_id}"
+                chunk_id = f"chunk_{hashlib.sha256(identity.encode()).hexdigest()[:16]}"
+                chunks.append(
+                    Chunk(
+                        chunk_id=chunk_id,
+                        snapshot_id=snapshot_id,
+                        path=path,
+                        start_line=abs_start,
+                        end_line=abs_end,
+                        symbol_id=symbol_id,
+                        content_hash=hashlib.sha256(c_text.encode()).hexdigest(),
+                        text=c_text,
+                    )
+                )
 
     return ChunkResult(chunks=chunks, diagnostics=diagnostics)
 
@@ -126,6 +154,7 @@ def create_chunks(
 # ──────────────────────────────────────────────────────────────────────
 # FTS5 Index
 # ──────────────────────────────────────────────────────────────────────
+
 
 def init_fts(db_path: Path) -> sqlite3.Connection:
     """Initialize SQLite with FTS5 table for chunks."""
@@ -160,13 +189,25 @@ def init_fts(db_path: Path) -> sqlite3.Connection:
 def index_chunks_fts(conn: sqlite3.Connection, chunks: list[Chunk]) -> None:
     """Insert chunks into FTS5 index."""
     for chunk in chunks:
+        conn.execute("DELETE FROM chunks_fts WHERE chunk_id = ?", (chunk.chunk_id,))
         conn.execute(
-            "INSERT OR REPLACE INTO chunks_fts (chunk_id, snapshot_id, path, symbol_id, content) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO chunks_fts (chunk_id, snapshot_id, path, symbol_id, content) "
+            "VALUES (?, ?, ?, ?, ?)",
             (chunk.chunk_id, chunk.snapshot_id, chunk.path, chunk.symbol_id or "", chunk.text),
         )
         conn.execute(
-            "INSERT OR REPLACE INTO chunks_meta (chunk_id, snapshot_id, path, start_line, end_line, symbol_id, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (chunk.chunk_id, chunk.snapshot_id, chunk.path, chunk.start_line, chunk.end_line, chunk.symbol_id or "", chunk.content_hash),
+            "INSERT OR REPLACE INTO chunks_meta "
+            "(chunk_id, snapshot_id, path, start_line, end_line, symbol_id, content_hash) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                chunk.chunk_id,
+                chunk.snapshot_id,
+                chunk.path,
+                chunk.start_line,
+                chunk.end_line,
+                chunk.symbol_id or "",
+                chunk.content_hash,
+            ),
         )
     conn.commit()
 
@@ -178,17 +219,17 @@ def search_fts(
     k: int = DEFAULT_TOP_K,
 ) -> list[tuple[ChunkId, float]]:
     """BM25 search via FTS5."""
-    # Escape FTS5 query
-    escaped = query.replace('"', '""')
-    if " " in escaped and not (escaped.startswith('"') and escaped.endswith('"')):
-        escaped = f'"{escaped}"'
+    terms = re.findall(r"[^\W_]+", query)
+    if not terms:
+        return []
+    escaped = " OR ".join(f'"{term}"' for term in terms[:64])
 
     cursor = conn.execute(
         """
         SELECT chunk_id, rank
         FROM chunks_fts
         WHERE snapshot_id = ? AND chunks_fts MATCH ?
-        ORDER BY rank
+        ORDER BY rank, chunk_id
         LIMIT ?
         """,
         (snapshot_id, escaped, k),
@@ -200,25 +241,53 @@ def search_fts(
 # Vector Index (ChromaDB)
 # ──────────────────────────────────────────────────────────────────────
 
+
 @dataclass(slots=True)
 class VectorIndex:
     client: chromadb.ClientAPI
     collection: chromadb.Collection
     model: SentenceTransformer
 
+    def close(self) -> None:
+        self.client.close()
 
-def init_vector_index(persist_dir: Path, snapshot_id: SnapshotId) -> VectorIndex:
+
+@lru_cache(maxsize=1)
+def _embedding_model() -> SentenceTransformer:
+    from sentence_transformers import SentenceTransformer
+
+    return SentenceTransformer(EMBEDDING_MODEL, device="cpu", trust_remote_code=False)
+
+
+def init_vector_index(
+    persist_dir: Path,
+    snapshot_id: SnapshotId,
+    *,
+    create: bool = True,
+) -> VectorIndex:
     """Initialize ChromaDB persistent client and snapshot-scoped collection."""
+    import chromadb
+    from chromadb.config import Settings
+
+    if not create and not (persist_dir / "chroma.sqlite3").is_file():
+        raise FileNotFoundError("Snapshot vector index is missing")
+    model = _embedding_model()
     client = chromadb.PersistentClient(
-        path=str(persist_dir),
+        path=str(persist_dir.resolve()),
         settings=Settings(anonymized_telemetry=False),
     )
-    collection_name = f"snapshot_{snapshot_id}"
-    collection = client.get_or_create_collection(
-        name=collection_name,
-        metadata={"snapshot_id": snapshot_id},
-    )
-    model = SentenceTransformer(EMBEDDING_MODEL)
+    try:
+        name = f"snapshot_{snapshot_id}"
+        if create:
+            collection = client.get_or_create_collection(
+                name=name,
+                metadata={"snapshot_id": snapshot_id},
+            )
+        else:
+            collection = client.get_collection(name)
+    except BaseException:
+        client.close()
+        raise
     return VectorIndex(client=client, collection=collection, model=model)
 
 
@@ -241,7 +310,7 @@ def index_chunks_vector(index: VectorIndex, chunks: list[Chunk]) -> None:
     ]
 
     embeddings = index.model.encode(texts, convert_to_numpy=True, show_progress_bar=False)
-    index.collection.add(
+    index.collection.upsert(
         ids=ids,
         embeddings=embeddings.tolist(),
         metadatas=metadatas,
@@ -264,12 +333,13 @@ def search_vector(
     )
     if not results["ids"] or not results["ids"][0]:
         return []
-    return list(zip(results["ids"][0], results["distances"][0]))
+    return list(zip(results["ids"][0], results["distances"][0], strict=False))
 
 
 # ──────────────────────────────────────────────────────────────────────
 # Fusion and Graph Expansion
 # ──────────────────────────────────────────────────────────────────────
+
 
 def rrf_fuse(
     keyword_results: list[tuple[ChunkId, float]],
@@ -298,53 +368,76 @@ def graph_expand(
     max_seeds: int = GRAPH_SEEDS,
     max_hops: int = GRAPH_HOPS,
     expansion_cap: int = GRAPH_EXPANSION_CAP,
+    provenance: dict[str, dict] | None = None,
 ) -> list[ChunkId]:
     """One-hop graph expansion from seed chunks via resolved edges."""
     chunk_by_id = {c.chunk_id: c for c in chunks}
-    node_by_symbol = {n.symbol_id: n for n in nodes}
     symbol_to_chunks: dict[SymbolId, list[ChunkId]] = {}
     for c in chunks:
         if c.symbol_id:
             symbol_to_chunks.setdefault(c.symbol_id, []).append(c.chunk_id)
 
     # Build adjacency from resolved edges
-    adj: dict[SymbolId, list[SymbolId]] = {}
+    adj: dict[SymbolId, list[tuple[SymbolId, Edge]]] = {}
     for edge in edges:
-        if edge.resolution != Resolution.RESOLVED or not edge.target_id:
+        if (
+            edge.resolution != Resolution.RESOLVED
+            or not edge.target_id
+            or edge.kind not in {EdgeKind.CALLS, EdgeKind.IMPORTS, EdgeKind.INHERITS}
+        ):
             continue
-        adj.setdefault(edge.source_id, []).append(edge.target_id)
-        adj.setdefault(edge.target_id, []).append(edge.source_id)  # undirected for expansion
+        adj.setdefault(edge.source_id, []).append((edge.target_id, edge))
+        adj.setdefault(edge.target_id, []).append(
+            (edge.source_id, edge)
+        )  # undirected for expansion
 
-    expanded: set[ChunkId] = set(seed_chunk_ids[:max_seeds])
+    expanded = dict.fromkeys(seed_chunk_ids[:max_seeds])
     frontier = list(expanded)
 
     for _ in range(max_hops):
-        if len(expanded) >= expansion_cap:
+        if len(expanded) >= expansion_cap + min(len(seed_chunk_ids), max_seeds):
             break
         next_frontier: list[ChunkId] = []
         for cid in frontier:
             chunk = chunk_by_id.get(cid)
             if not chunk or not chunk.symbol_id:
                 continue
-            for neighbor_sym in adj.get(chunk.symbol_id, []):
-                for neighbor_cid in symbol_to_chunks.get(neighbor_sym, []):
+            for neighbor_sym, edge in sorted(
+                adj.get(chunk.symbol_id, []),
+                key=lambda item: (
+                    item[1].kind != EdgeKind.CALLS,
+                    item[1].target_id != chunk.symbol_id,
+                    item[0],
+                    item[1].edge_id,
+                ),
+            ):
+                for neighbor_cid in sorted(symbol_to_chunks.get(neighbor_sym, [])):
                     if neighbor_cid not in expanded:
-                        expanded.add(neighbor_cid)
+                        expanded[neighbor_cid] = None
+                        if provenance is not None:
+                            provenance[neighbor_cid] = {
+                                "seed_chunk_id": cid,
+                                "edge_id": edge.edge_id,
+                                "kind": edge.kind.value,
+                                "path": edge.path,
+                                "span": edge.span,
+                            }
                         next_frontier.append(neighbor_cid)
-                        if len(expanded) >= expansion_cap:
+                        if len(expanded) >= expansion_cap + min(len(seed_chunk_ids), max_seeds):
                             break
-                if len(expanded) >= expansion_cap:
+                if len(expanded) >= expansion_cap + min(len(seed_chunk_ids), max_seeds):
                     break
         frontier = next_frontier
         if not frontier:
             break
 
-    return list(expanded)[:expansion_cap]
+    return list(expanded)
 
 
 # ──────────────────────────────────────────────────────────────────────
 # Main retrieval function
 # ──────────────────────────────────────────────────────────────────────
+
 
 @dataclass(slots=True)
 class RetrievalResult:
@@ -362,10 +455,19 @@ def retrieve(
     nodes: list[Node],
     edges: list[Edge],
     fts_conn: sqlite3.Connection,
-    vector_index: VectorIndex,
+    vector_index: VectorIndex | None,
 ) -> RetrievalResult:
     """Unified retrieval entry point."""
     provenance = {"mode": mode.value, "query": query, "k": k}
+
+    if vector_index is None and mode != RetrievalMode.KEYWORD:
+        provenance["diagnostics"] = ["Vector index unavailable; using keyword retrieval"]
+        results = search_fts(fts_conn, snapshot.snapshot_id, query, k)
+        return RetrievalResult(
+            [item[0] for item in results],
+            [item[1] for item in results],
+            {**provenance, "source": "fts"},
+        )
 
     if mode == RetrievalMode.KEYWORD:
         results = search_fts(fts_conn, snapshot.snapshot_id, query, k)
@@ -384,30 +486,80 @@ def retrieve(
         )
 
     # Hybrid: RRF fusion
-    kw_results = search_fts(fts_conn, snapshot.snapshot_id, query, k)
-    vec_results = search_vector(vector_index, snapshot.snapshot_id, query, k)
+    kw_results = search_fts(fts_conn, snapshot.snapshot_id, query, DEFAULT_TOP_K)
+    vec_results = search_vector(vector_index, snapshot.snapshot_id, query, DEFAULT_TOP_K)
     fused = rrf_fuse(kw_results, vec_results)
 
     if mode == RetrievalMode.HYBRID:
         return RetrievalResult(
             chunk_ids=[r[0] for r in fused[:k]],
             scores=[r[1] for r in fused[:k]],
-            provenance={**provenance, "source": "rrf", "keyword_count": len(kw_results), "vector_count": len(vec_results)},
+            provenance={
+                **provenance,
+                "source": "rrf",
+                "keyword_count": len(kw_results),
+                "vector_count": len(vec_results),
+            },
         )
 
-    # Graph: expand from top fused seeds
-    seeds = [r[0] for r in fused[:GRAPH_SEEDS]]
-    expanded = graph_expand(seeds, chunks, nodes, edges)
-    expanded_scores = {cid: fused[i][1] for i, cid in enumerate(fused) if cid in expanded}
-
-    # Add remaining fused that weren't expanded
-    for cid, score in fused:
-        if cid not in expanded_scores:
-            expanded_scores[cid] = score
-
-    sorted_expanded = sorted(expanded_scores.items(), key=lambda x: (-x[1], x[0]))
+    # Preserve explicit code names when natural-language ranking favors related text.
+    identifiers = set(re.findall(r"\b[^\W\d]\w*\b", query))
+    explicit = {name for name in identifiers if "_" in name or len(identifiers) == 1}
+    matched = {
+        node.symbol_id: node
+        for node in nodes
+        if node.snapshot_id == snapshot.snapshot_id
+        and node.kind in {NodeKind.FUNCTION, NodeKind.METHOD, NodeKind.CLASS}
+        and node.qualified_name.rsplit(".", 1)[-1] in explicit
+    }
+    exact_by_symbol: dict[SymbolId, ChunkId] = {}
+    for chunk in chunks:
+        node = matched.get(chunk.symbol_id)
+        if (
+            node
+            and chunk.snapshot_id == snapshot.snapshot_id
+            and chunk.start_line == node.start_line
+        ):
+            exact_by_symbol.setdefault(node.symbol_id, chunk.chunk_id)
+    exact = [
+        exact_by_symbol[symbol_id]
+        for symbol_id in sorted(
+            exact_by_symbol,
+            key=lambda key: (
+                Path(matched[key].path).name not in query,
+                matched[key].path,
+                matched[key].start_line,
+            ),
+        )[:GRAPH_SEEDS]
+    ]
+    seeds = list(dict.fromkeys([*exact, *(row[0] for row in fused)]))[:GRAPH_SEEDS]
+    origins: dict[str, dict] = {}
+    expanded = graph_expand(seeds, chunks, nodes, edges, provenance=origins)
+    scores = dict(fused)
+    neighbors = [
+        chunk_id
+        for chunk_id in expanded
+        if chunk_id not in seeds and chunk_id not in [item[0] for item in fused[:k]]
+    ]
+    seed_count = min(len(seeds), k if k == 1 else k - 1)
+    exact_calls = [
+        chunk_id
+        for chunk_id, origin in origins.items()
+        if origin["seed_chunk_id"] in exact and origin["kind"] == EdgeKind.CALLS.value
+    ]
+    ranked = list(dict.fromkeys([*exact, *exact_calls, *seeds[:seed_count], *neighbors, *scores]))[
+        :k
+    ]
     return RetrievalResult(
-        chunk_ids=[r[0] for r in sorted_expanded[:k]],
-        scores=[r[1] for r in sorted_expanded[:k]],
-        provenance={**provenance, "source": "graph", "seeds": len(seeds), "expanded": len(expanded)},
+        chunk_ids=ranked,
+        scores=[scores.get(chunk_id, 0.0) for chunk_id in ranked],
+        provenance={
+            **provenance,
+            "source": "graph",
+            "seeds": seeds,
+            "exact_symbol_seeds": exact,
+            "expanded": {chunk_id: origins[chunk_id] for chunk_id in ranked if chunk_id in origins},
+            "ranks": {chunk_id: rank for rank, chunk_id in enumerate(ranked, 1)},
+            "truncated": len(set(scores) | set(expanded)) > k,
+        },
     )

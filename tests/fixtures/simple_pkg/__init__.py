@@ -8,4 +8,4 @@ def package_func() -> str:
     return func_a() + ClassB().method_b()
 
 
-__all__ = ["package_func", "func_a", "ClassB"]
+__all__ = ["ClassB", "func_a", "package_func"]

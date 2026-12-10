@@ -28,6 +28,9 @@ dependencies = [
     "chromadb==1.5.9",
     "sentence-transformers==6.3.0",
     "torch==2.15.0",
+    "click==8.5.1",
+    "httpx==0.29.0",
+    "python-dotenv==1.2.4",
 ]
 
 [project.optional-dependencies]
@@ -42,8 +45,8 @@ test = [
     "httpx==0.29.0",
 ]
 
-[project.entry-points]
-console_scripts = { whisperer = "whisperer.cli:main" }
+[project.scripts]
+whisperer = "whisperer.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -59,6 +62,8 @@ addopts = "-q --tb=short"
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+
+[tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "C4", "PTH", "T20"]
 ignore = ["T201", "PTH123"]
 per-file-ignores = { "tests/**/*" = ["S101", "S106", "T201"] }

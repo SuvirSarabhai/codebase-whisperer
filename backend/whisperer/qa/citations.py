@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from whisperer.contracts import (
     Chunk,
-    SnapshotId,
     QAStatus,
+    SnapshotId,
 )
 
 
 @dataclass(frozen=True)
 class CitationValidationResult:
     """Result of citation validation."""
+
     valid: bool
     valid_citations: list[dict]
     invalid_citations: list[dict]
@@ -23,7 +23,7 @@ class CitationValidationResult:
 
 
 def validate_citations(
-    answer: Optional[str],
+    answer: str | None,
     citations: list[dict],
     context_chunks: list[Chunk],
     snapshot_id: SnapshotId,
@@ -39,20 +39,24 @@ def validate_citations(
     for citation in citations:
         chunk_id = citation.get("chunk_id")
         if not chunk_id:
-            invalid_citations.append({
-                "citation": citation,
-                "reason": "Missing chunk_id",
-            })
+            invalid_citations.append(
+                {
+                    "citation": citation,
+                    "reason": "Missing chunk_id",
+                }
+            )
             continue
 
         if chunk_id in chunk_ids:
             valid_citations.append(citation)
         else:
             missing_chunks.append(chunk_id)
-            invalid_citations.append({
-                "citation": citation,
-                "reason": f"Chunk ID not in provided context: {chunk_id}",
-            })
+            invalid_citations.append(
+                {
+                    "citation": citation,
+                    "reason": f"Chunk ID not in provided context: {chunk_id}",
+                }
+            )
 
     # Determine status
     if not answer:

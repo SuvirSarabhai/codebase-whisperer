@@ -3,14 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from whisperer.contracts import (
-    Node,
     Edge,
-    SymbolId,
-    ChangeKind,
-    SymbolKind,
+    Node,
 )
 from whisperer.graph.persistence import load_graph
 
@@ -18,6 +14,7 @@ from whisperer.graph.persistence import load_graph
 @dataclass(frozen=True)
 class ChangeSet:
     """Set of changes between two snapshots."""
+
     added_symbols: list[Node]
     removed_symbols: list[Node]
     modified_symbols: list[Node]
@@ -28,13 +25,14 @@ class ChangeSet:
 def compare_snapshots(
     base_snapshot_id: str,
     current_snapshot_id: str,
-    storage_root: Optional[str] = None,
+    storage_root: str | None = None,
 ) -> ChangeSet:
     """Compare two snapshots and identify changes."""
     if storage_root is None:
         storage_root = ".whisperer"
 
     from pathlib import Path
+
     base_nodes, base_edges = load_graph(base_snapshot_id, Path(storage_root))
     current_nodes, current_edges = load_graph(current_snapshot_id, Path(storage_root))
 
@@ -59,9 +57,11 @@ def compare_snapshots(
     for sid in common_symbol_ids:
         base_node = base_node_map[sid]
         current_node = current_node_map[sid]
-        if base_node.signature != current_node.signature or \
-           base_node.start_line != current_node.start_line or \
-           base_node.end_line != current_node.end_line:
+        if (
+            base_node.signature != current_node.signature
+            or base_node.start_line != current_node.start_line
+            or base_node.end_line != current_node.end_line
+        ):
             modified_symbols.append(current_node)
 
     # Compare edges

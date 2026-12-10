@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from whisperer.contracts import (
     Chunk,
@@ -15,6 +14,7 @@ from whisperer.retrieval.search import SearchResult
 @dataclass(frozen=True)
 class PromptResult:
     """Result of prompt assembly."""
+
     prompt: str
     context_chunks: list[Chunk]
     token_estimate: int
@@ -54,7 +54,7 @@ def assemble_prompt(
 
     # Add context chunks
     for i, chunk in enumerate(context_chunks):
-        chunk_header = f"\n--- Source {i+1} [{chunk.chunk_id}] ---\n"
+        chunk_header = f"\n--- Source {i + 1} [{chunk.chunk_id}] ---\n"
         chunk_content = f"File: {chunk.path}, Lines: {chunk.start_line}-{chunk.end_line}\n"
         chunk_content += chunk.text
 
@@ -74,6 +74,6 @@ def assemble_prompt(
 
     return PromptResult(
         prompt=prompt,
-        context_chunks=context_chunks[:len(context_parts)],
+        context_chunks=context_chunks[: len(context_parts)],
         token_estimate=total_tokens,
     )

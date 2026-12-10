@@ -1,5 +1,63 @@
 # Progress
 
+## P3 API and MCP verification
+
+- The local API reopened Vinxa snapshot `snap_d35b0b629d8d48aa`. It returned the same
+  keyword results as CLI, served the captured `read_pcm` source, and enforced Q&A
+  source-sharing consent. A controlled fixture exercised API registration, indexing,
+  change analysis and saved report retrieval.
+- The three read-only MCP tools now use saved snapshots and reports. A real stdio
+  client checked search, impact evidence, report parity and invalid-ID handling.
+  On Vinxa, MCP keyword results matched the API/CLI, graph search reused the saved
+  vector index, and impact included the `read_pcm` call site at line 138.
+- Full Windows pytest run: 56 passed and one intentional skip. Ruff passed.
+- The owner configured Codex. This chat successfully called all three Whisperer MCP
+  tools. Vinxa search found the `read_pcm` definition, impact found its caller at
+  line 138, and the saved synthetic report returned an S03 finding. The web UI is pending.
+
+## Graph Q&A retrieval on Vinxa
+
+- Exact symbol matches seed graph retrieval for code identifiers in longer questions.
+  Call evidence connected to an exact seed is ranked ahead of loosely related chunks.
+- The existing Vinxa snapshot now supplies the `read_pcm` definition and its caller as
+  the first two evidence chunks for the WAV format question. Verified locally with
+  generation disabled. Ruff and the three reduced MVP integration tests passed.
+
+## Reduced MVP local verification
+
+- Windows pytest passed with 55 tests and one intentional sample fixture skip. A focused
+  rerun after fixture import cleanup passed with seven tests and the same skip.
+- Ruff passed for `backend tests`. The editable package reinstalled into the existing
+  virtual environment, and `pip check` reported no broken requirements.
+- The installed Windows launcher passed a separate-process smoke test on a temporary Git
+  fixture. Registration, base and worktree indexing, S03 analysis, and keyword, vector,
+  hybrid, and graph search all worked.
+- ChromaDB clients and SQLite handles now close after use. The original ten Windows
+  cleanup errors no longer occur. The stored report test compares the public JSON payload.
+- Real-provider verification remains pending because the local environment did not have
+  a selected Groq or Gemini provider with credentials. MCP and CI execution remain pending.
+
+## Reduced MVP P0–P2 implementation follow-up
+
+The entries below describe earlier claims and test runs. The current status for the reduced
+v0.0.1 plan is **implementation updated, gates pending owner verification**.
+
+| Slice | Current implementation and outstanding evidence |
+| --- | --- |
+| P0 | Git base blobs and worktree capture, stored snapshot records, graph and CLI are wired together. Run the fresh install and fixture tests, and smoke-test public registration and the BGE/Chroma index. Cloning is shallow and timed, with a blob filter and capture quotas. A hard cap on downloaded clone bytes is still missing. |
+| P1 | The analyzer checks repository and snapshot identity, uses AST fingerprints, validates simple call binding, records reverse impact paths and persists reports. Verify positive, negative, ambiguous, and incomplete-evidence fixtures. |
+| P2 | Keyword, vector, hybrid and graph modes share the snapshot artifacts. External generation requires per-request opt-in and returned citations are checked against sent evidence. Verify all four modes, added cross-file evidence, and one real selected-provider answer and abstention. |
+
+The owner will run verification. Static review and `git diff --check` were performed. No test,
+lint, provider, application, or MCP command was run for this follow-up. Shared contract review
+is pending. P3 MCP and UI integration and P4 evaluation are pending. The existing optional NIM
+adapter was retained. The reduced plan requires verifying a selected Groq or Gemini model.
+
+The CLI and API use a shared file-backed snapshot/report service with SQLite FTS5 and Chroma
+indexes. Use the same workspace root for both. The CLI continues to use Click because it was
+already implemented there. The previously reported lint debt and stale CI paths need a separate
+verification pass. P0–P2 do not require launching the Codex MCP connection.
+
 ## Current state
 
 - Active milestone: M0 foundation, **M0.1 completed (2026-12-10)**.
@@ -22,6 +80,26 @@
   - Controlled fixture: `tests/fixtures/sample_repo/` with golden graph expectations
 - **Gates:** G0 not yet run (requires fixture validation against golden expectations); G1–G4 pending.
 - Remaining M0.1 items: Git baseline commit, CI workflow, lockfile, BGE-small smoke test, Node 22 decision, provider selection, Codex MCP smoke.
+
+## Reduced MVP P0/P1 Completion (2026-12-10)
+
+### P0 — Foundation (10-15h target)
+| Task | Status | Evidence |
+|------|--------|----------|
+| P0.1 Audit, freeze schemas, smoke tests | ✅ | Contracts frozen, deps pinned, ADR-001, smoke tests pass |
+| P0.2 Local/public Git ingestion, immutable capture | ✅ | `repo/__init__.py`: register, capture, manifest, hashes |
+| P0.3 Two-pass AST, CONTAINS, IMPORTS, CALLS | ✅ | `graph/__init__.py`: definitions→resolution, golden tests |
+| P0.4 Snapshot-scoped graph/chunks, BFS, CLI | ✅ | `cli.py` register/index/query/analyze, integration tests |
+
+### P1 — Safety (15-20h target)
+| Task | Status | Evidence |
+|------|--------|----------|
+| P1.1 Baseline vs current symbol diff | ✅ | `safety/diff_symbols`: added/removed/modified, location shifts noted |
+| P1.2 I01 reverse traversal (depth 3, cap 200) | ✅ | `safety/check_i01_impact`: chain/cycle/deletion/cap tests pass |
+| P1.3 S01 removed symbol, S02 broken import | ✅ | `safety/check_s01/02`: surviving refs, valid replacements not flagged |
+| P1.4 S03 simple signature mismatch | ✅ | `safety/check_s03`: missing/extra positional/keyword, duplicate binding |
+
+**P0/P1 Gate**: 34 tests pass (contracts, graph, safety, integration). Snapshot integrity verified (repeat capture = identical manifest hash). Reports link immutable old/new spans. Works without LLM.
 
 ## Next: M0.2 (Day 2)
 

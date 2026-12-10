@@ -6,33 +6,28 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from whisperer.contracts import (
-    Snapshot,
-    SnapshotId,
-    SnapshotMode,
-    Node,
-    NodeKind,
     Edge,
     EdgeKind,
-    Resolution,
-    SymbolId,
     FindingClassification,
-    FindingSeverity,
+    Node,
+    NodeKind,
     RepoId,
+    Resolution,
+    SnapshotId,
+    SnapshotMode,
+    SymbolId,
 )
+from whisperer.graph import build_graph
+from whisperer.repo import capture_snapshot
 from whisperer.safety import (
-    diff_symbols,
+    analyze_changes,
     check_s01_removed_symbol,
     check_s02_broken_import,
     check_s03_arg_mismatch,
     check_s04_test_removed,
-    check_i01_impact,
-    check_t01_related_tests,
-    analyze_changes,
+    diff_symbols,
 )
-from whisperer.graph import build_graph
-from whisperer.repo import capture_snapshot, ManifestEntry
 
 
 def _make_symbol_id(qualified_name: str, kind: NodeKind, path: str) -> SymbolId:
@@ -82,9 +77,12 @@ def _make_edge(
     resolution: Resolution = Resolution.RESOLVED,
     path: str = "module.py",
     span: tuple[int, int] = (1, 1),
+    reference: str | None = None,
+    call_arguments: tuple[int, tuple[str, ...]] | None = None,
     snapshot_id: SnapshotId | None = None,
 ) -> Edge:
     import hashlib
+
     target_str = target_id or "unresolved"
     content = f"{source_id}:{target_str}:{kind.value}:{path}:{span[0]}:{span[1]}"
     edge_id = f"edge_{hashlib.sha256(content.encode()).hexdigest()[:16]}"
@@ -99,6 +97,11 @@ def _make_edge(
         resolution=resolution,
         path=path,
         span=span,
+        reference=reference,
+        call_arguments=call_arguments,
+        reason="internal symbol missing"
+        if resolution == Resolution.UNRESOLVED
+        else None,
     )
 
 
@@ -146,10 +149,21 @@ class TestS01RemovedSymbol:
         new_sym = _make_node("OldClass.new_method", kind=NodeKind.METHOD)
 
         base_edges = [
-            _make_edge(old_sym.symbol_id, old_sym.symbol_id, EdgeKind.CALLS),
+            _make_edge(
+                old_sym.symbol_id,
+                old_sym.symbol_id,
+                EdgeKind.CALLS,
+                reference=old_sym.qualified_name,
+            ),
         ]
         current_edges = [
-            _make_edge(old_sym.symbol_id, old_sym.symbol_id, EdgeKind.CALLS),
+            _make_edge(
+                old_sym.symbol_id,
+                None,
+                EdgeKind.CALLS,
+                Resolution.UNRESOLVED,
+                reference=old_sym.qualified_name,
+            ),
         ]
 
         findings = check_s01_removed_symbol(
@@ -169,7 +183,12 @@ class TestS01RemovedSymbol:
         new_sym = _make_node("OldClass.new_method", kind=NodeKind.METHOD)
 
         base_edges = [
-            _make_edge(old_sym.symbol_id, old_sym.symbol_id, EdgeKind.CALLS),
+            _make_edge(
+                old_sym.symbol_id,
+                old_sym.symbol_id,
+                EdgeKind.CALLS,
+                reference=old_sym.qualified_name,
+            ),
         ]
         current_edges = [
             _make_edge(new_sym.symbol_id, new_sym.symbol_id, EdgeKind.CALLS),
@@ -192,10 +211,21 @@ class TestS02BrokenImport:
         importer_sym = _make_node("module.importer", kind=NodeKind.FUNCTION)
 
         base_edges = [
-            _make_edge(importer_sym.symbol_id, old_sym.symbol_id, EdgeKind.IMPORTS),
+            _make_edge(
+                importer_sym.symbol_id,
+                old_sym.symbol_id,
+                EdgeKind.IMPORTS,
+                reference=old_sym.qualified_name,
+            ),
         ]
         current_edges = [
-            _make_edge(importer_sym.symbol_id, None, EdgeKind.IMPORTS, resolution=Resolution.UNRESOLVED),
+            _make_edge(
+                importer_sym.symbol_id,
+                None,
+                EdgeKind.IMPORTS,
+                resolution=Resolution.UNRESOLVED,
+                reference=old_sym.qualified_name,
+            ),
         ]
 
         findings = check_s02_broken_import(
@@ -213,13 +243,33 @@ class TestS02BrokenImport:
 class TestS03ArgMismatch:
     def test_increased_required_args(self):
         # Create old node with old signature
-        old_node = _make_node("func", signature={"args": ["a", "b"], "defaults": [None]})
+        old_node = _make_node(
+            "func", signature={"args": ["a", "b"], "defaults": [None]}
+        )
         # Create new node with SAME qualified_name but new signature (will have same symbol_id)
-        new_node = _make_node("func", signature={"args": ["a", "b", "c"], "defaults": [None]})
+        new_node = _make_node(
+            "func", signature={"args": ["a", "b", "c"], "defaults": [None]}
+        )
 
         caller_sym = _make_node("caller", kind=NodeKind.FUNCTION)
-        base_edges = [_make_edge(caller_sym.symbol_id, old_node.symbol_id, EdgeKind.CALLS)]
-        current_edges = [_make_edge(caller_sym.symbol_id, old_node.symbol_id, EdgeKind.CALLS)]  # Same target (same symbol_id)
+        base_edges = [
+            _make_edge(
+                caller_sym.symbol_id,
+                old_node.symbol_id,
+                EdgeKind.CALLS,
+                reference="func",
+                call_arguments=(1, ()),
+            )
+        ]
+        current_edges = [
+            _make_edge(
+                caller_sym.symbol_id,
+                old_node.symbol_id,
+                EdgeKind.CALLS,
+                reference="func",
+                call_arguments=(1, ()),
+            )
+        ]  # Same target (same symbol_id)
 
         findings = check_s03_arg_mismatch(
             modified=[(old_node, new_node)],
@@ -235,10 +285,16 @@ class TestS03ArgMismatch:
 
 class TestS04TestRemoved:
     def test_test_function_removed(self):
-        test_node = _make_node("test_module.test_something", kind=NodeKind.FUNCTION, path="test_module.py")
-        caller_sym = _make_node("test_module.other_test", kind=NodeKind.FUNCTION, path="test_module.py")
+        test_node = _make_node(
+            "test_module.test_something", kind=NodeKind.FUNCTION, path="test_module.py"
+        )
+        caller_sym = _make_node(
+            "test_module.other_test", kind=NodeKind.FUNCTION, path="test_module.py"
+        )
 
-        base_edges = [_make_edge(caller_sym.symbol_id, test_node.symbol_id, EdgeKind.CALLS)]
+        base_edges = [
+            _make_edge(caller_sym.symbol_id, test_node.symbol_id, EdgeKind.CALLS)
+        ]
 
         findings = check_s04_test_removed(removed=[test_node], base_edges=base_edges)
 
@@ -247,7 +303,9 @@ class TestS04TestRemoved:
         assert findings[0].classification == FindingClassification.REVIEW
 
     def test_non_test_function_not_flagged(self):
-        regular_node = _make_node("module.regular_func", kind=NodeKind.FUNCTION, path="module.py")
+        regular_node = _make_node(
+            "module.regular_func", kind=NodeKind.FUNCTION, path="module.py"
+        )
 
         findings = check_s04_test_removed(removed=[regular_node], base_edges=[])
 
@@ -272,15 +330,39 @@ def process(data: list) -> list:
 
             # Initialize git
             import subprocess
-            subprocess.run(["git", "init"], cwd=repo_path, capture_output=True)
-            subprocess.run(["git", "config", "user.email", "test@test.com"], cwd=repo_path, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo_path, capture_output=True)
-            subprocess.run(["git", "add", "."], cwd=repo_path, capture_output=True)
-            subprocess.run(["git", "commit", "-m", "base"], cwd=repo_path, capture_output=True)
+
+            subprocess.run(
+                ["git", "init"], check=True, cwd=repo_path, capture_output=True
+            )
+            subprocess.run(
+                ["git", "config", "user.email", "test@test.com"],
+                check=True,
+                cwd=repo_path,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "config", "user.name", "Test"],
+                check=True,
+                cwd=repo_path,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "add", "."], check=True, cwd=repo_path, capture_output=True
+            )
+            subprocess.run(
+                ["git", "commit", "-m", "base"],
+                check=True,
+                cwd=repo_path,
+                capture_output=True,
+            )
 
             # Capture base snapshot
-            base_snap, base_manifest, _ = capture_snapshot(repo_path, None, SnapshotMode.BASE)
-            base_graph_result = build_graph(base_snap.snapshot_id, base_manifest, repo_path)
+            base_snap, base_manifest, _ = capture_snapshot(
+                repo_path, None, SnapshotMode.BASE
+            )
+            base_graph_result = build_graph(
+                base_snap.snapshot_id, base_manifest, repo_path
+            )
 
             # Modify: change calculate signature
             (repo_path / "module.py").write_text("""
@@ -292,12 +374,16 @@ def process(data: list) -> list:
 """)
 
             # Capture current snapshot
-            current_snap, current_manifest, _ = capture_snapshot(repo_path, None, SnapshotMode.WORKTREE)
-            current_graph_result = build_graph(current_snap.snapshot_id, current_manifest, repo_path)
+            current_snap, current_manifest, _ = capture_snapshot(
+                repo_path, None, SnapshotMode.WORKTREE
+            )
+            current_graph_result = build_graph(
+                current_snap.snapshot_id, current_manifest, repo_path
+            )
 
             # Analyze
             report = analyze_changes(
-                repo_id=_make_repo_id(),
+                repo_id=base_snap.repo_id,
                 base_snapshot=base_snap,
                 current_snapshot=current_snap,
                 base_nodes=base_graph_result.nodes,

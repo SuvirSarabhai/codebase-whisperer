@@ -4,23 +4,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import networkx as nx
 
 from whisperer.contracts import (
-    Node,
-    Edge,
     SymbolId,
-    EdgeKind,
-    Resolution,
 )
-from whisperer.graph.persistence import GraphStore, get_graph_store
+from whisperer.graph.persistence import get_graph_store
 
 
 @dataclass(frozen=True)
 class ImpactResult:
     """Result of impact computation."""
+
     impact_paths: list[list[SymbolId]]
     visited_nodes: int
     truncated: bool
@@ -32,7 +28,7 @@ def compute_impact(
     direction: str = "reverse",
     max_depth: int = 3,
     max_nodes: int = 200,
-    storage_root: Optional[Path] = None,
+    storage_root: Path | None = None,
 ) -> ImpactResult:
     """Compute impact paths from seed symbols."""
     if storage_root is None:

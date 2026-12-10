@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import chromadb
-import sqlite3
 
 from whisperer.contracts import (
     Chunk,
     SnapshotId,
 )
-from whisperer.graph.persistence import GraphStore, get_graph_store
+from whisperer.graph.persistence import get_graph_store
 
 
 @dataclass(frozen=True)
 class SearchResult:
     """Result of a code search."""
+
     chunks: list[Chunk]
     scores: list[float]
     expansion_provenance: list[dict]
@@ -46,7 +46,7 @@ def search_code(
     query: str,
     mode: str = "hybrid",
     k: int = 20,
-    storage_root: Optional[Path] = None,
+    storage_root: Path | None = None,
 ) -> SearchResult:
     """Search code using the specified mode."""
     if storage_root is None:
@@ -68,8 +68,8 @@ def search_code(
             # Escape query for FTS5 - wrap in quotes for phrase search, escape special chars
             escaped_query = query.replace('"', '""')
             # Escape FTS5 special characters
-            for ch in ['(', ')', '{', '}', '[', ']', ':', '*', '+', '-', '!', '@', '^', '~', '?']:
-                escaped_query = escaped_query.replace(ch, f'\\{ch}')
+            for ch in ["(", ")", "{", "}", "[", "]", ":", "*", "+", "-", "!", "@", "^", "~", "?"]:
+                escaped_query = escaped_query.replace(ch, f"\\{ch}")
             # Wrap in quotes for phrase matching
             fts_query = f'"{escaped_query}"'
             rows = conn.execute(
@@ -107,6 +107,7 @@ def search_code(
 
             # Simple pseudo-embedding for query
             import hashlib
+
             hash_bytes = hashlib.sha256(query.encode()).digest()
             query_embedding = []
             for i in range(384):
@@ -151,14 +152,17 @@ def search_code(
         chunk_ranks: dict[str, tuple[Chunk, float]] = {}
 
         # Add keyword results with ranks
-        for rank, (chunk, score) in enumerate(zip(keyword_chunks, keyword_scores)):
+        for rank, (chunk, _score) in enumerate(zip(keyword_chunks, keyword_scores, strict=False)):
             chunk_ranks[chunk.chunk_id] = (chunk, 1.0 / (60 + rank + 1))
 
         # Add vector results with ranks
-        for rank, (chunk, score) in enumerate(zip(vector_chunks, vector_scores)):
+        for rank, (chunk, _score) in enumerate(zip(vector_chunks, vector_scores, strict=False)):
             if chunk.chunk_id in chunk_ranks:
                 existing_chunk, existing_score = chunk_ranks[chunk.chunk_id]
-                chunk_ranks[chunk.chunk_id] = (existing_chunk, existing_score + 1.0 / (60 + rank + 1))
+                chunk_ranks[chunk.chunk_id] = (
+                    existing_chunk,
+                    existing_score + 1.0 / (60 + rank + 1),
+                )
             else:
                 chunk_ranks[chunk.chunk_id] = (chunk, 1.0 / (60 + rank + 1))
 
@@ -180,13 +184,12 @@ def search_code(
             store = get_graph_store(storage_root)
             G = store.build_networkx_graph(snapshot_id)
 
-            expansion_chunks = []
             for seed in symbol_seeds:
                 if seed in G:
                     # Get neighbors (1 hop)
                     neighbors = list(G.successors(seed)) + list(G.predecessors(seed))
                     for neighbor in neighbors[:10]:  # Cap at 10 neighbors
-                        neighbor_data = G.nodes[neighbor]
+                        G.nodes[neighbor]
                         # Find chunks for this neighbor
                         # This is a simplified version - would need chunk lookup
                         pass

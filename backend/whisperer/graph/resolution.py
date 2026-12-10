@@ -4,27 +4,25 @@ from __future__ import annotations
 
 import ast
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
-
-import networkx as nx
 
 from whisperer.contracts import (
     Edge,
     EdgeId,
     EdgeKind,
+    NodeKind,
     Resolution,
     SnapshotId,
-    SymbolId,
-    SymbolKind,
 )
-from .ast_extract import SymbolInfo, extract_symbols_from_file
+
+from .ast_extract import SymbolInfo
 
 
 @dataclass(frozen=True)
 class ResolutionResult:
     """Result of resolving references."""
+
     edges: list[Edge]
     unresolved: list[dict]
 
@@ -32,6 +30,7 @@ class ResolutionResult:
 def _make_edge_id() -> EdgeId:
     """Create a deterministic edge ID."""
     import os
+
     return EdgeId(hashlib.sha256(os.urandom(32)).hexdigest()[:64])
 
 
@@ -102,8 +101,14 @@ def _resolve_imports(
                 # Build the full import path
                 if level > 0:
                     # Relative import
-                    base = source_symbol.qualified_name.rsplit(".", level)[0] if level <= source_symbol.qualified_name.count(".") else ""
-                    full_name = f"{base}.{module}.{imported_name}" if module else f"{base}.{imported_name}"
+                    base = (
+                        source_symbol.qualified_name.rsplit(".", level)[0]
+                        if level <= source_symbol.qualified_name.count(".")
+                        else ""
+                    )
+                    full_name = (
+                        f"{base}.{module}.{imported_name}" if module else f"{base}.{imported_name}"
+                    )
                 else:
                     full_name = f"{module}.{imported_name}" if module else imported_name
 
@@ -248,7 +253,7 @@ def _resolve_contains(
 
     # Build parent-child relationships
     for sym in symbols:
-        if sym.kind in (SymbolKind.CLASS, SymbolKind.FUNCTION, SymbolKind.METHOD):
+        if sym.kind in (NodeKind.CLASS, NodeKind.FUNCTION, NodeKind.METHOD):
             # Find parent
             parts = sym.qualified_name.split(".")
             if len(parts) > 1:
@@ -276,10 +281,11 @@ def _resolve_inherits(
     snapshot_id: SnapshotId,
 ) -> list[Edge]:
     """Resolve INHERITS relationships (class inheritance)."""
+    symbol_index = _build_symbol_index(symbols)
     edges = []
 
     for sym in symbols:
-        if sym.kind == SymbolKind.CLASS and sym.signature:
+        if sym.kind == NodeKind.CLASS and sym.signature:
             bases = sym.signature.get("bases", [])
             for base in bases:
                 # Try to resolve the base class
@@ -335,14 +341,16 @@ def resolve_references(
         content_path = storage_root / entry.content_location
 
         # Get module symbol for imports
-        module_symbol = next((s for s in file_symbols if s.kind == SymbolKind.MODULE), None)
+        module_symbol = next((s for s in file_symbols if s.kind == NodeKind.MODULE), None)
         if module_symbol:
             # Resolve imports at module level
-            all_edges.extend(_resolve_imports(content_path, snapshot_id, symbol_index, module_symbol))
+            all_edges.extend(
+                _resolve_imports(content_path, snapshot_id, symbol_index, module_symbol)
+            )
 
         # Resolve calls and other relations for each function/class
         for sym in file_symbols:
-            if sym.kind in (SymbolKind.FUNCTION, SymbolKind.METHOD):
+            if sym.kind in (NodeKind.FUNCTION, NodeKind.METHOD):
                 all_edges.extend(_resolve_calls(content_path, snapshot_id, symbol_index, sym))
 
     # Resolve CONTAINS relationships
@@ -354,12 +362,14 @@ def resolve_references(
     # Collect unresolved edges
     for edge in all_edges:
         if edge.resolution == Resolution.UNRESOLVED:
-            unresolved.append({
-                "source": edge.source_id,
-                "target": edge.target_id,
-                "kind": edge.kind.value,
-                "reason": edge.reason,
-                "span": edge.span,
-            })
+            unresolved.append(
+                {
+                    "source": edge.source_id,
+                    "target": edge.target_id,
+                    "kind": edge.kind.value,
+                    "reason": edge.reason,
+                    "span": edge.span,
+                }
+            )
 
     return ResolutionResult(edges=all_edges, unresolved=unresolved)

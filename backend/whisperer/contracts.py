@@ -7,12 +7,11 @@ All core data contracts are defined here. Changes require coordinated review.
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Annotated, Any, Literal
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from pydantic import BaseModel, Field, StringConstraints
-
 
 # ──────────────────────────────────────────────────────────────────────
 # Identifiers and enums
@@ -27,23 +26,23 @@ FindingId = Annotated[str, StringConstraints(pattern=r"^finding_[a-f0-9]{16}$")]
 ReportId = Annotated[str, StringConstraints(pattern=r"^report_[a-f0-9]{16}$")]
 
 
-class SourceKind(str, Enum):
+class SourceKind(StrEnum):
     LOCAL = "local"
     GITHUB = "github"
 
 
-class SnapshotMode(str, Enum):
+class SnapshotMode(StrEnum):
     BASE = "base"
     WORKTREE = "worktree"
 
 
-class SnapshotStatus(str, Enum):
+class SnapshotStatus(StrEnum):
     BUILDING = "building"
     READY = "ready"
     FAILED = "failed"
 
 
-class NodeKind(str, Enum):
+class NodeKind(StrEnum):
     FILE = "file"
     MODULE = "module"
     CLASS = "class"
@@ -51,37 +50,37 @@ class NodeKind(str, Enum):
     METHOD = "method"
 
 
-class EdgeKind(str, Enum):
+class EdgeKind(StrEnum):
     IMPORTS = "IMPORTS"
     CALLS = "CALLS"
     CONTAINS = "CONTAINS"
     INHERITS = "INHERITS"
 
 
-class Resolution(str, Enum):
+class Resolution(StrEnum):
     RESOLVED = "resolved"
     INFERRED = "inferred"
     UNRESOLVED = "unresolved"
 
 
-class FindingClassification(str, Enum):
+class FindingClassification(StrEnum):
     CONFIRMED = "confirmed"
     REVIEW = "review"
 
 
-class FindingSeverity(str, Enum):
+class FindingSeverity(StrEnum):
     HIGH = "high"
     MEDIUM = "medium"
     LOW = "low"
 
 
-class QAStatus(str, Enum):
+class QAStatus(StrEnum):
     ANSWERED = "answered"
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"
     GENERATION_UNAVAILABLE = "generation_unavailable"
 
 
-class RetrievalMode(str, Enum):
+class RetrievalMode(StrEnum):
     KEYWORD = "keyword"
     VECTOR = "vector"
     HYBRID = "hybrid"
@@ -92,7 +91,8 @@ class RetrievalMode(str, Enum):
 # Error codes
 # ──────────────────────────────────────────────────────────────────────
 
-class ErrorCode(str, Enum):
+
+class ErrorCode(StrEnum):
     INVALID_ARGUMENT = "invalid_argument"
     NOT_FOUND = "not_found"
     CONFLICT = "conflict"
@@ -117,6 +117,7 @@ class WhispererError(Exception):
 # ──────────────────────────────────────────────────────────────────────
 # Core records
 # ──────────────────────────────────────────────────────────────────────
+
 
 class Repository(BaseModel):
     repo_id: RepoId = Field(default_factory=lambda: f"repo_{uuid4().hex[:16]}")
@@ -161,6 +162,8 @@ class Node(BaseModel):
     end_line: int  # 1-based inclusive
     signature: dict[str, Any] = Field(default_factory=dict)
 
+    fingerprint: str | None = None
+
     model_config = {"frozen": True}
 
 
@@ -174,6 +177,8 @@ class Edge(BaseModel):
     path: str | None = None  # file path where edge originates
     span: tuple[int, int] | None = None  # (start_line, end_line) 1-based inclusive
     reason: str | None = None  # why unresolved/inferred
+    reference: str | None = None
+    call_arguments: tuple[int, tuple[str, ...]] | None = None
 
     model_config = {"frozen": True}
 
@@ -229,6 +234,7 @@ class QAResult(BaseModel):
     citations: list[dict[str, Any]] = Field(default_factory=list)
     retrieval_mode: RetrievalMode
     evidence: list[dict[str, Any]] = Field(default_factory=list)
+    provenance: dict[str, Any] = Field(default_factory=dict)
     diagnostics: list[str] = Field(default_factory=list)
 
     model_config = {"frozen": True}
@@ -237,6 +243,7 @@ class QAResult(BaseModel):
 # ──────────────────────────────────────────────────────────────────────
 # Service I/O
 # ──────────────────────────────────────────────────────────────────────
+
 
 class RegisterRepoRequest(BaseModel):
     source: str  # local path or GitHub HTTPS URL
@@ -253,6 +260,7 @@ class BuildSnapshotRequest(BaseModel):
     repo_id: RepoId
     base_sha: str | None = None
     mode: SnapshotMode = SnapshotMode.WORKTREE
+    build_vectors: bool = True
 
 
 class BuildSnapshotResponse(BaseModel):
@@ -303,6 +311,7 @@ class SearchCodeResponse(BaseModel):
 class AskRequest(BaseModel):
     snapshot_id: SnapshotId
     question: str
+    allow_external: bool = False
     mode: RetrievalMode = RetrievalMode.HYBRID
 
 

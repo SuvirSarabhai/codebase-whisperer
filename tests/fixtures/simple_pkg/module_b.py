@@ -1,5 +1,5 @@
 """Module B - classes and cross-module calls."""
-from .module_a import func_a, ClassA
+from .module_a import ClassA, func_a
 
 
 class ClassB:

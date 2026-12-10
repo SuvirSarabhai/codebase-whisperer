@@ -4,9 +4,16 @@ import tempfile
 from pathlib import Path
 
 import pytest
-
-from whisperer.contracts import SnapshotId, Snapshot, SnapshotMode, ManifestEntry, EdgeKind
-from whisperer.graph import build_graph, query_definition, query_callers, query_dependencies
+from whisperer.contracts import (
+    EdgeKind,
+    SnapshotMode,
+)
+from whisperer.graph import (
+    build_graph,
+    query_callers,
+    query_definition,
+    query_dependencies,
+)
 from whisperer.repo import capture_snapshot
 
 
@@ -40,11 +47,29 @@ def main():
 
         # Initialize git
         import subprocess
-        subprocess.run(["git", "init"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "config", "user.email", "test@test.com"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "add", "."], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "commit", "-m", "initial"], cwd=repo_path, capture_output=True)
+
+        subprocess.run(["git", "init"], check=True, cwd=repo_path, capture_output=True)
+        subprocess.run(
+            ["git", "config", "user.email", "test@test.com"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "Test"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "add", "."], check=True, cwd=repo_path, capture_output=True
+        )
+        subprocess.run(
+            ["git", "commit", "-m", "initial"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
 
         yield repo_path
 
@@ -52,7 +77,9 @@ def main():
 def test_build_graph(sample_repo):
     """Test graph building from a simple repo."""
     # Capture snapshot
-    snapshot, manifest, diagnostics = capture_snapshot(sample_repo, None, SnapshotMode.WORKTREE)
+    snapshot, manifest, _diagnostics = capture_snapshot(
+        sample_repo, None, SnapshotMode.WORKTREE
+    )
 
     # Build graph
     result = build_graph(snapshot.snapshot_id, manifest, sample_repo)
@@ -86,7 +113,11 @@ def test_query_definition(sample_repo):
     result = build_graph(snapshot.snapshot_id, manifest, sample_repo)
 
     # Find a function node
-    func_nodes = [n for n in result.nodes if n.kind.value == "function" and "helper" in n.qualified_name]
+    func_nodes = [
+        n
+        for n in result.nodes
+        if n.kind.value == "function" and "helper" in n.qualified_name
+    ]
     assert len(func_nodes) == 1
 
     queried = query_definition(result.graph, func_nodes[0].symbol_id)
@@ -103,7 +134,7 @@ def test_query_callers(sample_repo):
     helper_nodes = [n for n in result.nodes if n.qualified_name.endswith(".helper")]
     assert len(helper_nodes) == 1
 
-    callers, edges = query_callers(result.graph, helper_nodes[0].symbol_id)
+    callers, _edges = query_callers(result.graph, helper_nodes[0].symbol_id)
     # main() calls helper()
     assert len(callers) >= 1
 
@@ -144,11 +175,29 @@ def b():
 
         # Initialize git
         import subprocess
-        subprocess.run(["git", "init"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "config", "user.email", "test@test.com"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "add", "."], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "commit", "-m", "initial"], cwd=repo_path, capture_output=True)
+
+        subprocess.run(["git", "init"], check=True, cwd=repo_path, capture_output=True)
+        subprocess.run(
+            ["git", "config", "user.email", "test@test.com"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "Test"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "add", "."], check=True, cwd=repo_path, capture_output=True
+        )
+        subprocess.run(
+            ["git", "commit", "-m", "initial"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
 
         snapshot, manifest, _ = capture_snapshot(repo_path, None, SnapshotMode.WORKTREE)
         result = build_graph(snapshot.snapshot_id, manifest, repo_path)
@@ -158,7 +207,9 @@ def b():
         assert len(a_nodes) == 1
 
         # Query should terminate
-        callers, _ = query_callers(result.graph, a_nodes[0].symbol_id, depth=3, limit=10)
+        callers, _ = query_callers(
+            result.graph, a_nodes[0].symbol_id, depth=3, limit=10
+        )
         # Should not hang, may find b as caller
         assert isinstance(callers, list)
 

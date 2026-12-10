@@ -2,28 +2,28 @@
 
 from __future__ import annotations
 
-import hashlib
 import subprocess
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 from whisperer.contracts import (
+    RepoId,
     Snapshot,
     SnapshotId,
     SnapshotMode,
     SnapshotStatus,
-    RepoId,
 )
-from .registry import register_repository, get_repository, RepositoryRecord
-from .manifest import capture_repository as do_capture, CaptureResult, write_manifest
+
+from .manifest import capture_repository as do_capture
+from .manifest import write_manifest
+from .registry import RepositoryRecord, get_repository, register_repository
 
 
 @dataclass(frozen=True)
 class SnapshotRecord:
     """Stored snapshot record."""
+
     snapshot: Snapshot
     manifest: list
 
@@ -106,9 +106,7 @@ def build_snapshot(
     # Verify the SHA matches
     actual_sha = _get_git_sha(repo_root)
     if actual_sha != base_sha:
-        raise ValueError(
-            f"Repository SHA mismatch: expected {base_sha}, got {actual_sha}"
-        )
+        raise ValueError(f"Repository SHA mismatch: expected {base_sha}, got {actual_sha}")
 
     # Get storage root
     storage_root = Path(record.storage_root)
@@ -124,6 +122,7 @@ def build_snapshot(
 
     # Compute manifest hash
     from .manifest import compute_manifest_hash
+
     manifest_hash = compute_manifest_hash(capture_result.manifest)
 
     # Create snapshot ID from manifest hash (64-char SHA-256)
@@ -154,7 +153,7 @@ def build_snapshot(
 
 def register_and_capture(
     source: str,
-    base_ref: Optional[str] = None,
+    base_ref: str | None = None,
 ) -> tuple[RepositoryRecord, Snapshot]:
     """Register a repository and build its initial snapshot."""
     # Register

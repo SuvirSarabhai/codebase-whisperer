@@ -9,16 +9,20 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
+import re
 import subprocess
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from urllib.parse import urlsplit
 
 from whisperer.contracts import (
-    BuildSnapshotRequest,
-    BuildSnapshotResponse,
+    BuildSnapshotRequest as BuildSnapshotRequest,
+)
+from whisperer.contracts import (
+    BuildSnapshotResponse as BuildSnapshotResponse,
+)
+from whisperer.contracts import (
+    ErrorCode,
     ManifestEntry,
     RegisterRepoRequest,
     RegisterRepoResponse,
@@ -28,9 +32,7 @@ from whisperer.contracts import (
     SnapshotStatus,
     SourceKind,
     WhispererError,
-    ErrorCode,
 )
-
 
 MANAGED_ROOT = Path(".whisperer/repos")
 MAX_FILE_SIZE = 1_048_576  # 1 MiB
@@ -48,7 +50,9 @@ class CaptureResult:
     diagnostics: list[str]
 
 
-def _run_git(args: list[str], cwd: Path, timeout: int = CLONE_TIMEOUT) -> subprocess.CompletedProcess:
+def _run_git(
+    args: list[str], cwd: Path, timeout: int = CLONE_TIMEOUT
+) -> subprocess.CompletedProcess:
     """Run git with argument array, shell disabled."""
     cmd = ["git", *args]
     try:
@@ -59,6 +63,7 @@ def _run_git(args: list[str], cwd: Path, timeout: int = CLONE_TIMEOUT) -> subpro
             text=True,
             timeout=timeout,
             check=False,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
         )
         return result
     except subprocess.TimeoutExpired as e:
@@ -117,23 +122,11 @@ def _collect_untracked_files(repo_path: Path) -> list[Path]:
 
 def _get_base_sha(repo_path: Path, base_sha: str | None) -> str:
     """Resolve base SHA to full commit hash."""
-    if base_sha:
-        result = _run_git(["rev-parse", base_sha], repo_path)
-        if result.returncode != 0:
-            raise WhispererError(
-                ErrorCode.INVALID_ARGUMENT,
-                f"Invalid base revision: {base_sha}",
-                {"stderr": result.stderr},
-            )
-        return result.stdout.strip()
-    # Default to HEAD
-    result = _run_git(["rev-parse", "HEAD"], repo_path)
-    if result.returncode != 0:
-        raise WhispererError(
-            ErrorCode.INTERNAL,
-            "Failed to resolve HEAD",
-            {"stderr": result.stderr},
-        )
+    result = _run_git(
+        ["rev-parse", "--verify", "--end-of-options", f"{base_sha or 'HEAD'}^{{commit}}"], repo_path
+    )
+    if result.returncode:
+        raise WhispererError(ErrorCode.INVALID_ARGUMENT, "Invalid Git commit")
     return result.stdout.strip()
 
 
@@ -141,13 +134,41 @@ def register_repo(request: RegisterRepoRequest) -> RegisterRepoResponse:
     """Register a local Git root or public GitHub HTTPS URL."""
     source = request.source.strip()
 
-    if source.startswith("https://github.com/"):
+    if "://" in source:
+        url = urlsplit(source)
+        if (
+            url.scheme != "https"
+            or url.netloc != "github.com"
+            or url.query
+            or url.fragment
+            or not re.fullmatch(r"/[\w.-]+/[\w.-]+/?", url.path, re.ASCII)
+            or any(part in {".", ".."} for part in url.path.strip("/").split("/"))
+        ):
+            raise WhispererError(ErrorCode.INVALID_ARGUMENT, "Expected a public HTTPS GitHub URL")
         # GitHub HTTPS URL - clone into managed root
         repo_name = source.rstrip("/").removesuffix(".git").split("/")[-1]
         repo_dir = MANAGED_ROOT / f"github_{repo_name}_{os.urandom(4).hex()}"
         repo_dir.parent.mkdir(parents=True, exist_ok=True)
 
-        result = _run_git(["clone", "--depth", "1", source, str(repo_dir)], repo_dir.parent)
+        result = _run_git(
+            [
+                "-c",
+                "http.followRedirects=false",
+                "-c",
+                "credential.helper=",
+                "-c",
+                "core.hooksPath=" + os.devnull,
+                "clone",
+                "--no-checkout",
+                "--depth",
+                "1",
+                "--filter=blob:limit=1m",
+                "--",
+                source,
+                str(repo_dir.resolve()),
+            ],
+            repo_dir.parent,
+        )
         if result.returncode != 0:
             raise WhispererError(
                 ErrorCode.INVALID_ARGUMENT,
@@ -176,6 +197,10 @@ def register_repo(request: RegisterRepoRequest) -> RegisterRepoResponse:
     # Ensure managed root exists for local repos too
     MANAGED_ROOT.mkdir(parents=True, exist_ok=True)
 
+    directory = MANAGED_ROOT / "registered"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{repo.repo_id}.json").write_text(repo.model_dump_json(), encoding="utf-8")
+    (directory / f"{repo.repo_id}.path").write_text(str(repo_dir.resolve()), encoding="utf-8")
     return RegisterRepoResponse(
         repo_id=repo.repo_id,
         canonical_path_or_url=canonical,
@@ -183,12 +208,30 @@ def register_repo(request: RegisterRepoRequest) -> RegisterRepoResponse:
     )
 
 
-def _capture_files(repo_path: Path, base_sha: str) -> CaptureResult:
+def _capture_files(repo_path: Path, base_sha: str, mode: SnapshotMode) -> CaptureResult:
     """Capture immutable source bytes for tracked and untracked files."""
-    tracked = _collect_tracked_files(repo_path)
-    untracked = _collect_untracked_files(repo_path)
-
-    all_files = tracked + untracked
+    if mode == SnapshotMode.BASE:
+        tree = _run_git(["ls-tree", "-r", "-l", "-z", base_sha], repo_path)
+        if tree.returncode:
+            raise WhispererError(ErrorCode.INVALID_ARGUMENT, "Cannot read Git tree")
+        files = {}
+        for record in tree.stdout.split("\0"):
+            if not record:
+                continue
+            metadata, name = record.split("\t", 1)
+            permissions, kind, oid, size = metadata.split()
+            path = Path(name)
+            if (
+                kind == "blob"
+                and permissions in {"100644", "100755"}
+                and path.suffix in ALLOWED_EXTENSIONS
+            ):
+                files[path] = (oid, int(size))
+    else:
+        files = dict.fromkeys(
+            _collect_tracked_files(repo_path) + _collect_untracked_files(repo_path)
+        )
+    all_files = sorted(files)
     if len(all_files) > MAX_FILES:
         raise WhispererError(
             ErrorCode.UNPROCESSABLE,
@@ -207,28 +250,51 @@ def _capture_files(repo_path: Path, base_sha: str) -> CaptureResult:
 
     for rel_path in all_files:
         abs_path = repo_path / rel_path
-
-        # Safety checks
-        if not _is_safe_path(abs_path, repo_path):
-            diagnostics.append(f"Path escapes repository root: {rel_path}")
+        if rel_path.is_absolute() or ".." in rel_path.parts:
+            diagnostics.append(f"Unsafe path: {rel_path}")
             continue
-
+        blob = files[rel_path]
         try:
-            stat = abs_path.stat()
-            if stat.st_size > MAX_FILE_SIZE:
-                diagnostics.append(f"File too large: {rel_path} ({stat.st_size} bytes)")
-                continue
-        except OSError as e:
-            diagnostics.append(f"Cannot stat {rel_path}: {e}")
+            if blob is not None:
+                oid, size = blob
+                if size > MAX_FILE_SIZE:
+                    diagnostics.append(f"File too large: {rel_path}")
+                    continue
+                content = subprocess.run(
+                    ["git", "cat-file", "blob", oid],
+                    cwd=repo_path,
+                    capture_output=True,
+                    timeout=CLONE_TIMEOUT,
+                    check=True,
+                ).stdout
+            else:
+                if abs_path.is_symlink() or not _is_safe_path(abs_path, repo_path):
+                    diagnostics.append(f"Unsafe path: {rel_path}")
+                    continue
+                if not abs_path.is_file():
+                    continue
+                with abs_path.open("rb") as source:
+                    before = os.fstat(source.fileno())
+                    content = source.read(MAX_FILE_SIZE + 1)
+                    after = os.fstat(source.fileno())
+                if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                    raise WhispererError(
+                        ErrorCode.CONFLICT, f"Source changed during capture: {rel_path}"
+                    )
+        except (OSError, subprocess.SubprocessError):
+            diagnostics.append(f"Cannot capture: {rel_path}")
+            continue
+        if len(content) > MAX_FILE_SIZE or b"\0" in content:
+            diagnostics.append(f"Oversized or binary source: {rel_path}")
             continue
 
-        # Read and hash content
-        try:
-            content = abs_path.read_bytes()
-        except OSError as e:
-            diagnostics.append(f"Cannot read {rel_path}: {e}")
+        if any(
+            part.lower() in {".env", ".secrets", "secrets", ".whisperer"}
+            or part.lower().startswith(".env.")
+            or part.lower() in {"secrets.py", "credentials.py"}
+            for part in rel_path.parts
+        ):
             continue
-
         content_hash = _compute_hash(content)
         total_size += len(content)
 
@@ -250,13 +316,15 @@ def _capture_files(repo_path: Path, base_sha: str) -> CaptureResult:
         blob_path.parent.mkdir(parents=True, exist_ok=True)
         blob_path.write_bytes(content)
 
-        manifest.append(ManifestEntry(
-            relative_path=str(rel_path).replace("\\", "/"),
-            content_hash=content_hash,
-            size_bytes=len(content),
-            kind=kind,
-            immutable_location=str(blob_path),
-        ))
+        manifest.append(
+            ManifestEntry(
+                relative_path=str(rel_path).replace("\\", "/"),
+                content_hash=content_hash,
+                size_bytes=len(content),
+                kind=kind,
+                immutable_location=str(blob_path.resolve()),
+            )
+        )
 
     # Sort manifest for deterministic hash
     manifest.sort(key=lambda m: m.relative_path)
@@ -269,15 +337,18 @@ def _capture_files(repo_path: Path, base_sha: str) -> CaptureResult:
     )
 
 
-def build_snapshot(request: BuildSnapshotRequest) -> BuildSnapshotResponse:
-    """Build a snapshot from registered repository."""
-    # Find repo by ID - in real implementation, would look up from registry
-    # For now, assume the repo is already captured or we derive from context
-    # This is a simplified implementation for M0
-    raise WhispererError(
-        ErrorCode.UNPROCESSABLE,
-        "build_snapshot requires repo registry integration; not yet implemented",
-    )
+def get_registered_repo(repo_id: str) -> tuple[Repository, Path]:
+    if not re.fullmatch(r"repo_[a-f0-9]{16}", repo_id):
+        raise WhispererError(ErrorCode.INVALID_ARGUMENT, "Invalid repository ID")
+    directory = MANAGED_ROOT / "registered"
+    try:
+        repo = Repository.model_validate_json(
+            (directory / f"{repo_id}.json").read_text(encoding="utf-8")
+        )
+        path = Path((directory / f"{repo_id}.path").read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise WhispererError(ErrorCode.NOT_FOUND, "Repository not registered") from exc
+    return repo, path
 
 
 def _compute_manifest_hash(manifest: list[ManifestEntry]) -> str:
@@ -291,15 +362,16 @@ def _compute_manifest_hash(manifest: list[ManifestEntry]) -> str:
     return hasher.hexdigest()
 
 
-def capture_snapshot(repo_path: Path, base_sha: str | None, mode: SnapshotMode) -> tuple[Snapshot, list[ManifestEntry], list[str]]:
+def capture_snapshot(
+    repo_path: Path, base_sha: str | None, mode: SnapshotMode, *, repo_id: str | None = None
+) -> tuple[Snapshot, list[ManifestEntry], list[str]]:
     """Capture immutable snapshot and return snapshot record, manifest, diagnostics."""
     resolved_sha = _get_base_sha(repo_path, base_sha)
-    capture = _capture_files(repo_path, resolved_sha)
+    capture = _capture_files(repo_path, resolved_sha, mode)
     manifest_hash = _compute_manifest_hash(capture.manifest)
 
     # Generate a deterministic repo_id from the repo path for testing
-    import hashlib
-    repo_id = f"repo_{hashlib.sha256(str(repo_path).encode()).hexdigest()[:16]}"
+    repo_id = repo_id or f"repo_{hashlib.sha256(str(repo_path).encode()).hexdigest()[:16]}"
 
     snapshot = Snapshot(
         repo_id=repo_id,

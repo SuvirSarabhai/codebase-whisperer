@@ -4,35 +4,24 @@ import tempfile
 from pathlib import Path
 
 import pytest
-
 from whisperer.contracts import (
-    Snapshot,
-    SnapshotId,
-    SnapshotMode,
-    Chunk,
-    ChunkId,
-    Node,
-    NodeKind,
-    Edge,
-    EdgeKind,
-    Resolution,
-    SymbolId,
     RetrievalMode,
-)
-from whisperer.retrieval import (
-    create_chunks,
-    init_fts,
-    init_vector_index,
-    index_chunks_fts,
-    index_chunks_vector,
-    search_fts,
-    search_vector,
-    rrf_fuse,
-    graph_expand,
-    retrieve,
+    SnapshotMode,
 )
 from whisperer.graph import build_graph
-from whisperer.repo import capture_snapshot, ManifestEntry
+from whisperer.repo import capture_snapshot
+from whisperer.retrieval import (
+    create_chunks,
+    graph_expand,
+    index_chunks_fts,
+    index_chunks_vector,
+    init_fts,
+    init_vector_index,
+    retrieve,
+    rrf_fuse,
+    search_fts,
+    search_vector,
+)
 
 
 @pytest.fixture
@@ -65,15 +54,35 @@ class OrderService:
 """)
 
         import subprocess
-        subprocess.run(["git", "init"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "config", "user.email", "test@test.com"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "add", "."], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "commit", "-m", "initial"], cwd=repo_path, capture_output=True)
+
+        subprocess.run(["git", "init"], check=True, cwd=repo_path, capture_output=True)
+        subprocess.run(
+            ["git", "config", "user.email", "test@test.com"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "Test"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "add", "."], check=True, cwd=repo_path, capture_output=True
+        )
+        subprocess.run(
+            ["git", "commit", "-m", "initial"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
 
         snapshot, manifest, _ = capture_snapshot(repo_path, None, SnapshotMode.WORKTREE)
         graph_result = build_graph(snapshot.snapshot_id, manifest, repo_path)
-        chunk_result = create_chunks(snapshot.snapshot_id, graph_result.nodes, repo_path)
+        chunk_result = create_chunks(
+            snapshot.snapshot_id, graph_result.nodes, repo_path
+        )
 
         # FTS
         fts_db = Path(tmpdir) / "fts.db"
@@ -85,16 +94,20 @@ class OrderService:
         vector_index = init_vector_index(vector_dir, snapshot.snapshot_id)
         index_chunks_vector(vector_index, chunk_result.chunks)
 
-        yield {
-            "snapshot": snapshot,
-            "nodes": graph_result.nodes,
-            "edges": graph_result.edges,
-            "chunks": chunk_result.chunks,
-            "graph": graph_result.graph,
-            "fts_conn": fts_conn,
-            "vector_index": vector_index,
-            "repo_path": repo_path,
-        }
+        try:
+            yield {
+                "snapshot": snapshot,
+                "nodes": graph_result.nodes,
+                "edges": graph_result.edges,
+                "chunks": chunk_result.chunks,
+                "graph": graph_result.graph,
+                "fts_conn": fts_conn,
+                "vector_index": vector_index,
+                "repo_path": repo_path,
+            }
+        finally:
+            vector_index.close()
+            fts_conn.close()
 
 
 class TestChunking:

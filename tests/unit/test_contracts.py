@@ -2,25 +2,24 @@
 
 import pytest
 from whisperer.contracts import (
-    Repository,
-    Snapshot,
-    Node,
-    Edge,
-    Chunk,
-    Finding,
     ChangeReport,
-    QAResult,
-    SourceKind,
-    SnapshotMode,
-    SnapshotStatus,
-    NodeKind,
+    Edge,
     EdgeKind,
-    Resolution,
+    ErrorCode,
+    Finding,
     FindingClassification,
     FindingSeverity,
+    Node,
+    NodeKind,
+    QAResult,
     QAStatus,
+    Repository,
+    Resolution,
     RetrievalMode,
-    ErrorCode,
+    Snapshot,
+    SnapshotMode,
+    SnapshotStatus,
+    SourceKind,
     WhispererError,
 )
 
@@ -48,7 +47,9 @@ class TestEnums:
 
 class TestRepository:
     def test_create_minimal(self):
-        repo = Repository(source_kind=SourceKind.LOCAL, canonical_path_or_url="/path/to/repo")
+        repo = Repository(
+            source_kind=SourceKind.LOCAL, canonical_path_or_url="/path/to/repo"
+        )
         assert repo.repo_id.startswith("repo_")
         assert len(repo.repo_id) == 21  # "repo_" + 16 hex chars
         assert repo.source_kind == SourceKind.LOCAL

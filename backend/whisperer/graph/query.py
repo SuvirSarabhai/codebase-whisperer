@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import networkx as nx
 
@@ -14,12 +13,14 @@ from whisperer.contracts import (
     SnapshotId,
     SymbolId,
 )
-from .persistence import GraphStore, get_graph_store
+
+from .persistence import get_graph_store
 
 
 @dataclass(frozen=True)
 class QueryResult:
     """Result of a graph query."""
+
     nodes: list[Node]
     edges: list[Edge]
     paths: list[list[SymbolId]]
@@ -33,7 +34,7 @@ def query_graph(
     direction: str = "both",
     depth: int = 3,
     limit: int = 200,
-    storage_root: Optional[Path] = None,
+    storage_root: Path | None = None,
 ) -> QueryResult:
     """Query the graph for a symbol's neighbors."""
     if storage_root is None:
@@ -76,7 +77,7 @@ def query_graph(
         node_data = subgraph.nodes[node_id]
         nodes.append(Node(**node_data))
 
-    for u, v, key, edge_data in subgraph.edges(keys=True, data=True):
+    for _u, _v, _key, edge_data in subgraph.edges(keys=True, data=True):
         edges.append(Edge(**edge_data))
 
     # Find paths from symbol_id to other nodes

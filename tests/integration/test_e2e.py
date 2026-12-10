@@ -4,29 +4,28 @@ import tempfile
 from pathlib import Path
 
 import pytest
-
 from whisperer.contracts import (
-    SnapshotMode,
-    NodeKind,
-    Node,
-    Edge,
     EdgeKind,
-    Resolution,
-    SymbolId,
+    NodeKind,
+    SnapshotMode,
 )
-from whisperer.repo import capture_snapshot, register_repo, RegisterRepoRequest
-from whisperer.graph import build_graph, query_definition, query_callers, query_dependencies
-from whisperer.safety import analyze_changes
+from whisperer.graph import (
+    build_graph,
+    query_callers,
+    query_definition,
+    query_dependencies,
+)
+from whisperer.repo import RegisterRepoRequest, capture_snapshot, register_repo
 from whisperer.retrieval import (
+    RetrievalMode,
     create_chunks,
-    init_fts,
-    init_vector_index,
     index_chunks_fts,
     index_chunks_vector,
+    init_fts,
+    init_vector_index,
     retrieve,
-    RetrievalMode,
 )
-from whisperer.qa import ask, AskRequest
+from whisperer.safety import analyze_changes
 
 
 @pytest.fixture
@@ -88,11 +87,29 @@ def test_flaky():
 """)
 
         import subprocess
-        subprocess.run(["git", "init"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "config", "user.email", "test@test.com"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "add", "."], cwd=repo_path, capture_output=True)
-        subprocess.run(["git", "commit", "-m", "initial"], cwd=repo_path, capture_output=True)
+
+        subprocess.run(["git", "init"], check=True, cwd=repo_path, capture_output=True)
+        subprocess.run(
+            ["git", "config", "user.email", "test@test.com"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "Test"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "add", "."], check=True, cwd=repo_path, capture_output=True
+        )
+        subprocess.run(
+            ["git", "commit", "-m", "initial"],
+            check=True,
+            cwd=repo_path,
+            capture_output=True,
+        )
 
         yield repo_path
 
@@ -105,7 +122,9 @@ def test_full_index_and_query(git_repo):
     assert reg_response.repo_id.startswith("repo_")
 
     # Index (base snapshot)
-    snapshot, manifest, diagnostics = capture_snapshot(git_repo, None, SnapshotMode.BASE)
+    snapshot, manifest, _diagnostics = capture_snapshot(
+        git_repo, None, SnapshotMode.BASE
+    )
     assert snapshot.status.value == "ready"
     assert len(manifest) > 0
 
@@ -139,42 +158,50 @@ def test_full_index_and_query(git_repo):
 
     vector_dir = git_repo / ".whisperer" / "vectors"
     vector_index = init_vector_index(vector_dir, snapshot.snapshot_id)
-    index_chunks_vector(vector_index, chunk_result.chunks)
+    try:
+        index_chunks_vector(vector_index, chunk_result.chunks)
 
-    # Test queries
-    # Definition
-    class_nodes = [n for n in graph_result.nodes if n.kind == NodeKind.CLASS]
-    assert len(class_nodes) > 0
-    definition = query_definition(graph_result.graph, class_nodes[0].symbol_id)
-    assert definition is not None
+        # Test queries
+        # Definition
+        class_nodes = [n for n in graph_result.nodes if n.kind == NodeKind.CLASS]
+        assert len(class_nodes) > 0
+        definition = query_definition(graph_result.graph, class_nodes[0].symbol_id)
+        assert definition is not None
 
-    # Callers
-    func_nodes = [n for n in graph_result.nodes if n.kind == NodeKind.FUNCTION and "charge" in n.qualified_name]
-    if func_nodes:
-        callers, _ = query_callers(graph_result.graph, func_nodes[0].symbol_id)
-        # process_payment calls charge
-        assert len(callers) >= 0
+        # Callers
+        func_nodes = [
+            n
+            for n in graph_result.nodes
+            if n.kind == NodeKind.FUNCTION and "charge" in n.qualified_name
+        ]
+        if func_nodes:
+            callers, _ = query_callers(graph_result.graph, func_nodes[0].symbol_id)
+            # process_payment calls charge
+            assert len(callers) >= 0
 
-    # Dependencies
-    if func_nodes:
-        deps, _ = query_dependencies(graph_result.graph, func_nodes[0].symbol_id)
-        assert isinstance(deps, list)
+        # Dependencies
+        if func_nodes:
+            deps, _ = query_dependencies(graph_result.graph, func_nodes[0].symbol_id)
+            assert isinstance(deps, list)
 
-    # Retrieval modes
-    for mode in RetrievalMode:
-        result = retrieve(
-            snapshot=snapshot,
-            query="PaymentService charge",
-            mode=mode,
-            k=5,
-            chunks=chunk_result.chunks,
-            nodes=graph_result.nodes,
-            edges=graph_result.edges,
-            fts_conn=fts_conn,
-            vector_index=vector_index,
-        )
-        assert isinstance(result.chunk_ids, list)
-        assert "source" in result.provenance
+        # Retrieval modes
+        for mode in RetrievalMode:
+            result = retrieve(
+                snapshot=snapshot,
+                query="PaymentService charge",
+                mode=mode,
+                k=5,
+                chunks=chunk_result.chunks,
+                nodes=graph_result.nodes,
+                edges=graph_result.edges,
+                fts_conn=fts_conn,
+                vector_index=vector_index,
+            )
+            assert isinstance(result.chunk_ids, list)
+            assert "source" in result.provenance
+    finally:
+        vector_index.close()
+        fts_conn.close()
 
 
 def test_change_analysis(git_repo):
@@ -204,15 +231,22 @@ def validate_amount(amount: float) -> bool:
 """)
 
     import subprocess
-    subprocess.run(["git", "add", "."], cwd=git_repo, capture_output=True)
-    subprocess.run(["git", "commit", "-m", "add timeout and idempotency"], cwd=git_repo, capture_output=True)
+
+    subprocess.run(["git", "add", "."], check=True, cwd=git_repo, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "add timeout and idempotency"],
+        check=True,
+        cwd=git_repo,
+        capture_output=True,
+    )
 
     # Current snapshot
-    current_snap, current_manifest, _ = capture_snapshot(git_repo, None, SnapshotMode.WORKTREE)
+    current_snap, current_manifest, _ = capture_snapshot(
+        git_repo, None, SnapshotMode.WORKTREE
+    )
     current_graph = build_graph(current_snap.snapshot_id, current_manifest, git_repo)
 
-    import hashlib
-    repo_id = f"repo_{hashlib.sha256(b'test').hexdigest()[:16]}"
+    repo_id = base_snap.repo_id
     # Analyze changes
     report = analyze_changes(
         repo_id=repo_id,

@@ -8,12 +8,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from whisperer.contracts import ChunkId, ManifestEntry
+from whisperer.contracts import ManifestEntry
 
 
 @dataclass(frozen=True)
 class CaptureResult:
     """Result of capturing a repository."""
+
     manifest: list[ManifestEntry]
     diagnostics: dict[str, list[str]]
 
@@ -174,9 +175,7 @@ def capture_repository(
             content_path.write_bytes(content)
 
             # Determine kind
-            kind: Literal["python", "markdown"] = (
-                "python" if path.suffix == ".py" else "markdown"
-            )
+            kind: Literal["python", "markdown"] = "python" if path.suffix == ".py" else "markdown"
 
             # Count lines
             line_count = count_lines(path)

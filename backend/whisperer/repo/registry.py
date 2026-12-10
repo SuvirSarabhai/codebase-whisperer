@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
-from whisperer.contracts import RepoId, Repository, SourceKind
+from whisperer.contracts import RepoId, SourceKind
 
 
 @dataclass(frozen=True)
 class RepositoryRecord:
     """Stored repository record with metadata."""
+
     repo_id: RepoId
     source_kind: SourceKind
     canonical_path_or_url: str
@@ -81,7 +80,7 @@ class RepositoryRegistry:
             conn.commit()
         return record
 
-    def get(self, repo_id: RepoId) -> Optional[RepositoryRecord]:
+    def get(self, repo_id: RepoId) -> RepositoryRecord | None:
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
@@ -116,7 +115,7 @@ class RepositoryRegistry:
 
 
 # Global registry instance (initialized on first use)
-_registry: Optional[RepositoryRegistry] = None
+_registry: RepositoryRegistry | None = None
 
 
 def _get_registry() -> RepositoryRegistry:
@@ -130,7 +129,7 @@ def _get_registry() -> RepositoryRegistry:
 
 def register_repository(
     source: str,
-    base_ref: Optional[str] = None,
+    base_ref: str | None = None,
 ) -> RepositoryRecord:
     """Register a new repository."""
     import hashlib
@@ -178,7 +177,7 @@ def register_repository(
     )
 
 
-def get_repository(repo_id: RepoId) -> Optional[RepositoryRecord]:
+def get_repository(repo_id: RepoId) -> RepositoryRecord | None:
     """Get a registered repository by ID."""
     return _get_registry().get(repo_id)
 

@@ -1,5 +1,5 @@
 """Shadowing fixture - parameter shadows outer function."""
-from .module_shadow import outer_func, inner_func
+from .module_shadow import inner_func, outer_func
 
 
 def package_level() -> str:

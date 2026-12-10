@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from whisperer.contracts import (
     Chunk,
@@ -19,6 +18,7 @@ from whisperer.graph.ast_extract import SymbolInfo
 @dataclass(frozen=True)
 class ChunkResult:
     """Result of chunking."""
+
     chunks: list[Chunk]
     diagnostics: dict[str, list[str]]
 
@@ -26,6 +26,7 @@ class ChunkResult:
 def _make_chunk_id(snapshot_id: SnapshotId, path: str, start_line: int, end_line: int) -> ChunkId:
     """Create a deterministic chunk ID."""
     import hashlib
+
     content = f"{snapshot_id}|{path}|{start_line}|{end_line}"
     return ChunkId(hashlib.sha256(content.encode()).hexdigest()[:64])
 
@@ -33,7 +34,7 @@ def _make_chunk_id(snapshot_id: SnapshotId, path: str, start_line: int, end_line
 def _chunk_text(
     text: str,
     path: str,
-    symbol_id: Optional[SymbolId],
+    symbol_id: SymbolId | None,
     snapshot_id: SnapshotId,
     max_lines: int = 120,
     overlap: int = 15,
@@ -92,7 +93,6 @@ def chunk_symbols(
     manifest_entries: list,
 ) -> ChunkResult:
     """Create chunks for all symbols."""
-    import hashlib
 
     diagnostics = {"errors": [], "warnings": []}
     all_chunks: list[Chunk] = []

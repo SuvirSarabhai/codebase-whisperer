@@ -5,20 +5,18 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
-from typing import Optional
 
 import networkx as nx
 
 from whisperer.contracts import (
     Edge,
-    EdgeId,
     EdgeKind,
     Node,
+    NodeKind,
     Resolution,
     SnapshotId,
-    SymbolId,
-    SymbolKind,
 )
+
 from .ast_extract import SymbolInfo
 
 
@@ -79,10 +77,11 @@ class GraphStore:
             # Insert nodes
             for sym in symbols:
                 signature_json = json.dumps(sym.signature) if sym.signature else None
-                qualified_name = getattr(sym, 'qualified_name', '')
+                qualified_name = getattr(sym, "qualified_name", "")
                 conn.execute(
                     """
-                    INSERT INTO nodes (snapshot_id, symbol_id, kind, path, start_line, end_line, signature, qualified_name)
+                    INSERT INTO nodes (snapshot_id, symbol_id, kind, path, start_line,
+                                       end_line, signature, qualified_name)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
@@ -101,7 +100,8 @@ class GraphStore:
             for edge in edges:
                 conn.execute(
                     """
-                    INSERT INTO edges (edge_id, snapshot_id, source_id, target_id, kind, resolution, span_start, span_end, reason)
+                    INSERT INTO edges (edge_id, snapshot_id, source_id, target_id, kind,
+                                       resolution, span_start, span_end, reason)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
@@ -129,16 +129,18 @@ class GraphStore:
             nodes = []
             for row in rows:
                 signature = json.loads(row["signature"]) if row["signature"] else None
-                nodes.append(Node(
-                    snapshot_id=row["snapshot_id"],
-                    symbol_id=row["symbol_id"],
-                    kind=SymbolKind(row["kind"]),
-                    path=row["path"],
-                    start_line=row["start_line"],
-                    end_line=row["end_line"],
-                    signature=signature,
-                    qualified_name=row["qualified_name"] or "",
-                ))
+                nodes.append(
+                    Node(
+                        snapshot_id=row["snapshot_id"],
+                        symbol_id=row["symbol_id"],
+                        kind=NodeKind(row["kind"]),
+                        path=row["path"],
+                        start_line=row["start_line"],
+                        end_line=row["end_line"],
+                        signature=signature,
+                        qualified_name=row["qualified_name"] or "",
+                    )
+                )
             return nodes
 
     def load_edges(self, snapshot_id: SnapshotId) -> list[Edge]:
@@ -151,16 +153,18 @@ class GraphStore:
 
             edges = []
             for row in rows:
-                edges.append(Edge(
-                    edge_id=row["edge_id"],
-                    snapshot_id=row["snapshot_id"],
-                    source_id=row["source_id"],
-                    target_id=row["target_id"],
-                    kind=EdgeKind(row["kind"]),
-                    resolution=Resolution(row["resolution"]),
-                    span=(row["span_start"], row["span_end"]),
-                    reason=row["reason"],
-                ))
+                edges.append(
+                    Edge(
+                        edge_id=row["edge_id"],
+                        snapshot_id=row["snapshot_id"],
+                        source_id=row["source_id"],
+                        target_id=row["target_id"],
+                        kind=EdgeKind(row["kind"]),
+                        resolution=Resolution(row["resolution"]),
+                        span=(row["span_start"], row["span_end"]),
+                        reason=row["reason"],
+                    )
+                )
             return edges
 
     def build_networkx_graph(self, snapshot_id: SnapshotId) -> nx.MultiDiGraph:
@@ -179,7 +183,9 @@ class GraphStore:
         return G
 
 
-def save_graph(snapshot_id: SnapshotId, symbols: list[SymbolInfo], edges: list[Edge], storage_root: Path) -> None:
+def save_graph(
+    snapshot_id: SnapshotId, symbols: list[SymbolInfo], edges: list[Edge], storage_root: Path
+) -> None:
     """Save graph to storage."""
     db_path = storage_root / "graph.db"
     store = GraphStore(db_path)

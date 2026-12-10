@@ -26,6 +26,8 @@ dist/
 !.env.example
 !.env.*.example
 .whisperer/
+/test_fts.db*
+/test_vec/
 *.log
 
 # OS files
