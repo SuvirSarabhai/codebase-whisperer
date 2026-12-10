@@ -502,16 +502,43 @@ def retrieve(
             },
         )
 
-    # Preserve explicit code names when natural-language ranking favors related text.
+    # Match code names even when a natural-language question uses a plain name.
     identifiers = set(re.findall(r"\b[^\W\d]\w*\b", query))
     explicit = {name for name in identifiers if "_" in name or len(identifiers) == 1}
+    explicit.update(
+        quoted or invoked
+        for quoted, invoked in re.findall(r"`(?:\w+\.)*(\w+)`|\b(\w+)\s*\(", query)
+    )
+    candidates = explicit | (
+        identifiers
+        - {
+            "a",
+            "an",
+            "get",
+            "is",
+            "of",
+            "run",
+            "the",
+            "to",
+            "use",
+            "what",
+            "when",
+            "where",
+        }
+    )
     matched = {
         node.symbol_id: node
         for node in nodes
         if node.snapshot_id == snapshot.snapshot_id
         and node.kind in {NodeKind.FUNCTION, NodeKind.METHOD, NodeKind.CLASS}
-        and node.qualified_name.rsplit(".", 1)[-1] in explicit
+        and node.qualified_name.rsplit(".", 1)[-1] in candidates
     }
+    explicitly_matched = {
+        key: node
+        for key, node in matched.items()
+        if node.qualified_name.rsplit(".", 1)[-1] in explicit
+    }
+    matched = explicitly_matched or matched
     exact_by_symbol: dict[SymbolId, ChunkId] = {}
     for chunk in chunks:
         node = matched.get(chunk.symbol_id)
@@ -527,6 +554,7 @@ def retrieve(
             exact_by_symbol,
             key=lambda key: (
                 Path(matched[key].path).name not in query,
+                -len(matched[key].qualified_name.rsplit(".", 1)[-1]),
                 matched[key].path,
                 matched[key].start_line,
             ),
@@ -535,6 +563,48 @@ def retrieve(
     seeds = list(dict.fromkeys([*exact, *(row[0] for row in fused)]))[:GRAPH_SEEDS]
     origins: dict[str, dict] = {}
     expanded = graph_expand(seeds, chunks, nodes, edges, provenance=origins)
+    names = {node.symbol_id: node.qualified_name for node in nodes}
+    exact_symbols = {
+        symbol_id for symbol_id, chunk_id in exact_by_symbol.items() if chunk_id in exact
+    }
+    callers: dict[SymbolId, list[Chunk]] = {}
+    for chunk in chunks:
+        if chunk.symbol_id and chunk.snapshot_id == snapshot.snapshot_id:
+            callers.setdefault(chunk.symbol_id, []).append(chunk)
+    direct_calls = []
+    for edge in edges:
+        if (
+            edge.kind != EdgeKind.CALLS
+            or edge.snapshot_id != snapshot.snapshot_id
+            or edge.resolution != Resolution.RESOLVED
+            or edge.target_id not in exact_symbols
+            or not edge.path
+            or not edge.span
+        ):
+            continue
+        excerpt = next(
+            (
+                chunk
+                for chunk in callers.get(edge.source_id, [])
+                if chunk.path == edge.path and chunk.start_line <= edge.span[0] <= chunk.end_line
+            ),
+            None,
+        )
+        direct_calls.append(
+            {
+                "edge_id": edge.edge_id,
+                "kind": edge.kind.value,
+                "source_name": names.get(edge.source_id),
+                "target_name": names.get(edge.target_id),
+                "path": edge.path,
+                "span": edge.span,
+                "chunk_id": excerpt.chunk_id if excerpt else None,
+            }
+        )
+    more_direct_calls = len(direct_calls) > GRAPH_EXPANSION_CAP
+    direct_calls = sorted(
+        direct_calls, key=lambda item: (item["path"], item["span"], item["edge_id"])
+    )[:GRAPH_EXPANSION_CAP]
     scores = dict(fused)
     neighbors = [
         chunk_id
@@ -547,9 +617,10 @@ def retrieve(
         for chunk_id, origin in origins.items()
         if origin["seed_chunk_id"] in exact and origin["kind"] == EdgeKind.CALLS.value
     ]
-    ranked = list(dict.fromkeys([*exact, *exact_calls, *seeds[:seed_count], *neighbors, *scores]))[
-        :k
-    ]
+    caller_ids = [item["chunk_id"] for item in direct_calls if item["chunk_id"]]
+    ranked = list(
+        dict.fromkeys([*exact, *caller_ids, *exact_calls, *seeds[:seed_count], *neighbors, *scores])
+    )[:k]
     return RetrievalResult(
         chunk_ids=ranked,
         scores=[scores.get(chunk_id, 0.0) for chunk_id in ranked],
@@ -558,6 +629,8 @@ def retrieve(
             "source": "graph",
             "seeds": seeds,
             "exact_symbol_seeds": exact,
+            "direct_calls": direct_calls,
+            "direct_calls_truncated": more_direct_calls,
             "expanded": {chunk_id: origins[chunk_id] for chunk_id in ranked if chunk_id in origins},
             "ranks": {chunk_id: rank for rank, chunk_id in enumerate(ranked, 1)},
             "truncated": len(set(scores) | set(expanded)) > k,

@@ -214,3 +214,38 @@ def test_graph_mode_adds_cross_file_evidence_beyond_ranked_search(monkeypatch):
         object(),
     )
     assert result.chunk_ids == [neighbor.chunk_id, seed.chunk_id]
+
+    # Already-ranked callers still have a call path for plain names in prose.
+    ranked.insert(0, (neighbor.chunk_id, 1.1))
+    definition = definition.model_copy(update={"qualified_name": "callee.compute"})
+    caller = definition.model_copy(
+        update={
+            "symbol_id": seed.symbol_id,
+            "path": seed.path,
+            "qualified_name": "caller.run",
+        }
+    )
+    result = retrieve(
+        snapshot,
+        "Where is compute from math_ops.py called?",
+        RetrievalMode.GRAPH,
+        3,
+        [seed, neighbor, unrelated],
+        [definition, caller],
+        [edge],
+        None,
+        object(),
+    )
+    assert result.chunk_ids[:2] == [neighbor.chunk_id, seed.chunk_id]
+    assert result.provenance["direct_calls"] == [
+        {
+            "edge_id": edge.edge_id,
+            "kind": "CALLS",
+            "source_name": "caller.run",
+            "target_name": "callee.compute",
+            "path": seed.path,
+            "span": (1, 1),
+            "chunk_id": seed.chunk_id,
+        }
+    ]
+    assert seed.chunk_id not in result.provenance["expanded"]

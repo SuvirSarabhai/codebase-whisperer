@@ -1,7 +1,9 @@
 """Persistent snapshots and reports shared by local adapters."""
 
+import json
 import re
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -21,6 +23,7 @@ from whisperer.contracts import (
     ErrorCode,
     ManifestEntry,
     Node,
+    Repository,
     Resolution,
     RetrievalMode,
     SearchCodeRequest,
@@ -96,6 +99,116 @@ def load_snapshot(snapshot_id: str) -> IndexedSnapshot:
 
 def load_report(report_id: str) -> ChangeReport:
     return ChangeReport.model_validate_json(_read_record(_record_path("report", report_id)))
+
+
+def snapshot_summary(indexed: IndexedSnapshot) -> dict:
+    return {
+        **indexed.snapshot.model_dump(mode="json"),
+        "files": len(indexed.manifest),
+        "nodes": len(indexed.nodes),
+        "edges": len(indexed.edges),
+        "chunks": len(indexed.chunks),
+        "retrieval_ready": indexed.vector_ready,
+        "retrieval_diagnostic": indexed.vector_diagnostic,
+    }
+
+
+def workspace_catalog() -> dict:
+    """List registered repositories and published records without returning source text."""
+    repositories = []
+    snapshots = []
+    reports = []
+    unreadable = 0
+    for path in sorted((repo.MANAGED_ROOT / "registered").glob("repo_*.json")):
+        try:
+            registered = Repository.model_validate_json(path.read_bytes())
+            location = path.with_suffix(".path").read_text(encoding="utf-8")
+            repositories.append(
+                {
+                    **registered.model_dump(mode="json"),
+                    "available": Path(location).is_dir(),
+                }
+            )
+        except (OSError, ValueError):
+            unreadable += 1
+    for path in (repo.MANAGED_ROOT / "index").glob("*/record.json"):
+        try:
+            record = json.loads(path.read_bytes())
+            if path.parent.name.startswith("snap_"):
+                snapshot = Snapshot.model_validate(record["snapshot"])
+                snapshots.append(
+                    {
+                        **snapshot.model_dump(mode="json"),
+                        "files": len(record["manifest"]),
+                        "nodes": len(record["nodes"]),
+                        "edges": len(record["edges"]),
+                        "chunks": len(record["chunks"]),
+                        "retrieval_ready": record["vector_ready"],
+                        "retrieval_diagnostic": record.get("vector_diagnostic"),
+                    }
+                )
+            elif path.parent.name.startswith("report_"):
+                reports.append(
+                    {
+                        key: record[key]
+                        for key in (
+                            "report_id",
+                            "repo_id",
+                            "base_snapshot_id",
+                            "current_snapshot_id",
+                            "created_at",
+                        )
+                    }
+                )
+        except (OSError, ValueError, KeyError, TypeError):
+            unreadable += 1
+    return {
+        "repositories": repositories,
+        "snapshots": sorted(snapshots, key=lambda item: item["created_at"], reverse=True),
+        "reports": sorted(reports, key=lambda item: item["created_at"], reverse=True),
+        "unreadable": unreadable,
+        "root": str(Path.cwd()),
+        "python": sys.executable,
+    }
+
+
+def snapshot_explorer(snapshot_id: str, path: str | None = None) -> dict:
+    indexed = load_snapshot(snapshot_id)
+    if path is None:
+        return {"files": sorted(entry.relative_path for entry in indexed.manifest)}
+    if not any(entry.relative_path == path for entry in indexed.manifest):
+        raise WhispererError(ErrorCode.NOT_FOUND, "Source is outside the captured manifest")
+    return {
+        "symbols": [
+            node.model_dump(
+                include={"symbol_id", "qualified_name", "kind", "start_line", "end_line"}
+            )
+            for node in indexed.nodes
+            if node.path == path and node.kind.value not in {"file", "module"}
+        ]
+    }
+
+
+def snapshot_evidence(snapshot_id: str, chunk_ids: list[str]) -> dict:
+    if len(chunk_ids) > 20 or any(
+        not re.fullmatch(r"chunk_[a-f0-9]{16}", identifier) for identifier in chunk_ids
+    ):
+        raise WhispererError(ErrorCode.INVALID_ARGUMENT, "Provide up to 20 valid chunk IDs")
+    indexed = load_snapshot(snapshot_id)
+    chunks = {chunk.chunk_id: chunk for chunk in indexed.chunks}
+    names = {node.symbol_id: node.qualified_name for node in indexed.nodes}
+    return {
+        "items": [
+            {
+                **chunks[key].model_dump(
+                    include={"chunk_id", "path", "start_line", "end_line", "symbol_id"}
+                ),
+                "qualified_name": names.get(chunks[key].symbol_id),
+            }
+            for key in chunk_ids
+            if key in chunks
+        ]
+    }
 
 
 def index_snapshot(request: BuildSnapshotRequest) -> IndexedSnapshot:

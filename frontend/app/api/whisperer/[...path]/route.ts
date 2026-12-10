@@ -1,0 +1,44 @@
+import { NextRequest, NextResponse } from "next/server";
+
+const rules = {
+  GET: /^(workspace|repos\/repo_[a-f0-9]{16}|reports\/report_[a-f0-9]{16}|snapshots\/snap_[a-f0-9]{16}(\/(explorer|evidence|source))?)$/,
+  POST: /^(repos|repos\/repo_[a-f0-9]{16}\/snapshots|search|ask|analyze)$/,
+};
+type Context = { params: Promise<{ path: string[] }> };
+
+async function forward(request: NextRequest, { params }: Context) {
+  const path = (await params).path.join("/");
+  const method = request.method as keyof typeof rules;
+  if (!rules[method]?.test(path)) return NextResponse.json({ message: "Unknown API route" }, { status: 404 });
+  const origin = request.headers.get("origin");
+  if (method === "POST" && origin && origin !== request.nextUrl.origin
+      && !["localhost", "127.0.0.1"].some((host) =>
+        origin === request.nextUrl.protocol + "//" + host + ":" + request.nextUrl.port)) {
+    return NextResponse.json({ message: "Cross-origin request denied" }, { status: 403 });
+  }
+  if (method === "POST" && !request.headers.get("content-type")?.startsWith("application/json")) {
+    return NextResponse.json({ message: "Expected JSON" }, { status: 415 });
+  }
+
+  const base = process.env.WHISPERER_API_URL ?? "http://127.0.0.1:8000";
+  try {
+    const response = await fetch(new URL("/" + path + request.nextUrl.search, base), {
+      method, body: method === "POST" ? await request.text() : undefined,
+      headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
+      cache: "no-store", signal: AbortSignal.timeout(path.endsWith("/snapshots") ? 600_000 : 120_000),
+    });
+    return new NextResponse(response.body, {
+      status: response.status,
+      headers: { "Content-Type": response.headers.get("Content-Type") ?? "application/json",
+        "Cache-Control": "no-store" },
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      return NextResponse.json({ message: "Whisperer took too long. Reload the workspace to check whether the snapshot finished." }, { status: 504 });
+    }
+    return NextResponse.json({ message: "Cannot reach FastAPI. Start the Whisperer backend on port 8000 and retry." }, { status: 503 });
+  }
+}
+
+export const GET = forward;
+export const POST = forward;

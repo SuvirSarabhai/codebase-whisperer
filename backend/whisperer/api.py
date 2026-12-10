@@ -1,6 +1,6 @@
 """Local FastAPI adapter for the shared services."""
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
 from whisperer.contracts import (
@@ -26,9 +26,18 @@ from whisperer.service import (
     load_snapshot,
     read_source,
     search_snapshot,
+    snapshot_evidence,
+    snapshot_explorer,
+    snapshot_summary,
+    workspace_catalog,
 )
 
 app = FastAPI(title="Codebase Whisperer API", version="0.0.1")
+
+
+@app.get("/workspace")
+def api_workspace() -> dict:
+    return workspace_catalog()
 
 
 @app.exception_handler(WhispererError)
@@ -77,15 +86,19 @@ def api_build_snapshot(repo_id: str, request: BuildSnapshotRequest) -> BuildSnap
 
 @app.get("/snapshots/{snapshot_id}")
 def api_get_snapshot(snapshot_id: str) -> dict:
-    indexed = load_snapshot(snapshot_id)
-    return {
-        **indexed.snapshot.model_dump(mode="json"),
-        "nodes": len(indexed.nodes),
-        "edges": len(indexed.edges),
-        "chunks": len(indexed.chunks),
-        "retrieval_ready": indexed.vector_ready,
-        "retrieval_diagnostic": indexed.vector_diagnostic,
-    }
+    return snapshot_summary(load_snapshot(snapshot_id))
+
+
+@app.get("/snapshots/{snapshot_id}/explorer")
+def api_snapshot_explorer(
+    snapshot_id: str, path: str | None = Query(None, max_length=1024)
+) -> dict:
+    return snapshot_explorer(snapshot_id, path)
+
+
+@app.get("/snapshots/{snapshot_id}/evidence")
+def api_snapshot_evidence(snapshot_id: str, ids: str = Query("", max_length=440)) -> dict:
+    return snapshot_evidence(snapshot_id, ids.split(",") if ids else [])
 
 
 @app.post("/search", response_model=SearchCodeResponse)

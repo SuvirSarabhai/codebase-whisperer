@@ -1,5 +1,45 @@
 # Progress
 
+## Understand workspace layout
+
+- Restyled Understand with a collapsible repository tree, a central question and
+  answer pane, and an inspector for retrieved chunks, related symbols, and
+  captured source. Repository, snapshot, retrieval mode, consent, and the
+  composer share the bottom panel on desktop.
+- Verified lint, TypeScript, and the production build. Checked the browser at
+  1280 and 390 pixels, including file filtering, explorer collapse, keyword
+  retrieval, the source viewer, and Graph mode opening `app.py:7` from the
+  direct caller. This pass used local retrieval.
+
+## Direct callers in the web graph view
+
+- The Call path tab now separates direct callers of a matched symbol from other graph
+  relationships that contributed evidence. Direct callers include symbol names and
+  a link to the captured call site. An already-ranked caller still appears here.
+- For the GitHub demo snapshot, searching for `compute` locates
+  `math_ops.compute` and its direct caller `app.run` at `app.py:7`.
+- Restarted the local FastAPI process in its original working directory after confirming
+  it was still returning the older graph response. Verified the live frontend API
+  returned the direct caller and the captured source at `app.py:7`. The panel now
+  distinguishes an older response from a current result with zero direct callers.
+
+## P3 web workspace
+
+- Implemented the six Next.js views from the interface references: Home, Understand,
+  Repositories, Analyse Changes, MCP Integration, and Evaluation. The shared shell
+  uses consistent spacing, responsive layouts, and Hybrid retrieval by default.
+- Connected the UI to the local API for repository registration, snapshot creation,
+  search, optional cited answers, captured source, and saved comparisons. Added
+  snapshot-scoped catalog, explorer, and evidence reads.
+- The evaluation view computes metrics from supplied labels and measured retrieval,
+  supports opt-in citation checks, and checks saved safety reports against expected
+  findings. It does not include a pre-populated benchmark or release gate results.
+- Verified `pnpm lint`, `pnpm typecheck`, the production build, backend Ruff, and the
+  API/MCP integration test. Browser checks covered Vinxa search and source preview,
+  a saved S03 report with paired evidence, repo form controls, MCP config, a real
+  labelled evaluation, and the 390px navigation layout. Browser Q&A generation
+  was not exercised with external source sharing in this pass.
+
 ## P3 API and MCP verification
 
 - The local API reopened Vinxa snapshot `snap_d35b0b629d8d48aa`. It returned the same

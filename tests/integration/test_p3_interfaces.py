@@ -58,6 +58,26 @@ def test_api_and_mcp_share_snapshots_and_reports(tmp_path, monkeypatch):
         }
         search = client.post("/search", json=search_args)
         assert search.status_code == 200 and search.json()["chunk_ids"]
+        first_hit = search.json()["chunk_ids"][0]
+        hit = client.get(f"/snapshots/{current}/evidence", params={"ids": first_hit})
+        assert hit.status_code == 200 and hit.json()["items"][0]["path"] == "sample.py"
+        cross_snapshot = client.get(
+            f"/snapshots/{base}/evidence", params={"ids": first_hit}
+        )
+        assert cross_snapshot.json()["items"] == []
+        explorer = client.get(
+            f"/snapshots/{current}/explorer", params={"path": "sample.py"}
+        )
+        assert any(
+            item["qualified_name"] == "sample.compute"
+            for item in explorer.json()["symbols"]
+        )
+        assert (
+            client.get(
+                f"/snapshots/{current}/explorer", params={"path": "../sample.py"}
+            ).status_code
+            == 404
+        )
         captured = client.get(
             f"/snapshots/{current}/source",
             params={"path": "sample.py", "start": 1, "end": 1},
@@ -75,6 +95,10 @@ def test_api_and_mcp_share_snapshots_and_reports(tmp_path, monkeypatch):
         report_id = response.json()["report_id"]
         report = client.get(f"/reports/{report_id}").json()
         assert any(finding["rule_id"] == "S03" for finding in report["findings"])
+        catalog = client.get("/workspace").json()
+        assert catalog["repositories"][0]["repo_id"] == repo_id
+        assert current in {item["snapshot_id"] for item in catalog["snapshots"]}
+        assert report_id in {item["report_id"] for item in catalog["reports"]}
 
     async def check_stdio():
         params = StdioServerParameters(
