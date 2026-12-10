@@ -1,0 +1,5 @@
+{"id":"d1","question":"Where is compute defined?","evidence":["math_ops.py:3"]}
+{"id":"d2","question":"Which file calls compute with 3?","evidence":["app.py:7"]}
+{"id":"d3","question":"How does run_pipeline reach compute?","evidence":["pipeline.py:7","app.py:7","math_ops.py:5"]}
+{"id":"d4","question":"What text does legacy_label return?","evidence":["legacy.py:5"]}
+{"id":"d5","question":"What release date is set for this demo?","evidence":[]}

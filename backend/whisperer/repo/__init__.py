@@ -10,9 +10,13 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import signal
 import subprocess
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic
 from urllib.parse import urlsplit
 
 from whisperer.contracts import (
@@ -37,6 +41,7 @@ from whisperer.contracts import (
 MANAGED_ROOT = Path(".whisperer/repos")
 MAX_FILE_SIZE = 1_048_576  # 1 MiB
 MAX_TOTAL_SIZE = 104_857_600  # 100 MiB
+MAX_CLONE_SIZE = 104_857_600  # 100 MiB retained on disk
 MAX_FILES = 2000
 CLONE_TIMEOUT = 120  # seconds
 ALLOWED_EXTENSIONS = {".py", ".md"}
@@ -130,6 +135,77 @@ def _get_base_sha(repo_path: Path, base_sha: str | None) -> str:
     return result.stdout.strip()
 
 
+def _check_clone_size(path: Path) -> None:
+    size = 0
+    for directory, _, names in os.walk(path):
+        for name in names:
+            # Git renames temporary packs while the clone runs.
+            with suppress(FileNotFoundError):
+                size += (Path(directory) / name).stat().st_size
+            if size > MAX_CLONE_SIZE:
+                raise WhispererError(
+                    ErrorCode.UNPROCESSABLE, "Public clone exceeds disk size limit"
+                )
+
+
+def _clone_public(source: str, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    # Keep incomplete clones out of the managed registry and object readers.
+    with TemporaryDirectory(
+        dir=destination.parent, prefix="clone-", ignore_cleanup_errors=True
+    ) as staging:
+        checkout = Path(staging).resolve() / "repository"
+        command = [
+            "git", "-c", "http.followRedirects=false", "-c", "credential.helper=",
+            "-c", "core.hooksPath=" + os.devnull, "clone", "--no-checkout",
+            "--depth", "1", "--no-tags", "--", source, str(checkout),
+        ]
+        deadline = monotonic() + CLONE_TIMEOUT
+        try:
+            with subprocess.Popen(
+                command, cwd=staging, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+                start_new_session=os.name != "nt",
+            ) as process:
+                try:
+                    while process.poll() is None:
+                        _check_clone_size(checkout)
+                        remaining = deadline - monotonic()
+                        if remaining <= 0:
+                            raise WhispererError(
+                                ErrorCode.UNAVAILABLE, "Public Git clone timed out"
+                            )
+                        with suppress(subprocess.TimeoutExpired):
+                            process.wait(timeout=min(0.1, remaining))
+                    _check_clone_size(checkout)
+                    if process.returncode:
+                        raise WhispererError(
+                            ErrorCode.INVALID_ARGUMENT, "Could not clone public Git repository"
+                        )
+                    checkout.rename(destination.resolve())
+                finally:
+                    if process.poll() is None:
+                        # Git's transport and index-pack helpers can still hold
+                        # the staging directory open after the parent stops.
+                        if os.name == "nt":
+                            taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+                            with suppress(OSError, subprocess.TimeoutExpired):
+                                subprocess.run(
+                                    [str(taskkill / "System32" / "taskkill.exe"),
+                                     "/PID", str(process.pid), "/T", "/F"],
+                                    capture_output=True, timeout=5, check=False,
+                                )
+                        else:
+                            with suppress(ProcessLookupError):
+                                os.killpg(process.pid, signal.SIGKILL)
+                        if process.poll() is None:
+                            process.kill()
+        except OSError as exc:
+            raise WhispererError(
+                ErrorCode.UNAVAILABLE, "Could not store public Git repository"
+            ) from exc
+
+
 def register_repo(request: RegisterRepoRequest) -> RegisterRepoResponse:
     """Register a local Git root or public GitHub HTTPS URL."""
     source = request.source.strip()
@@ -148,33 +224,7 @@ def register_repo(request: RegisterRepoRequest) -> RegisterRepoResponse:
         # GitHub HTTPS URL - clone into managed root
         repo_name = source.rstrip("/").removesuffix(".git").split("/")[-1]
         repo_dir = MANAGED_ROOT / f"github_{repo_name}_{os.urandom(4).hex()}"
-        repo_dir.parent.mkdir(parents=True, exist_ok=True)
-
-        result = _run_git(
-            [
-                "-c",
-                "http.followRedirects=false",
-                "-c",
-                "credential.helper=",
-                "-c",
-                "core.hooksPath=" + os.devnull,
-                "clone",
-                "--no-checkout",
-                "--depth",
-                "1",
-                "--filter=blob:limit=1m",
-                "--",
-                source,
-                str(repo_dir.resolve()),
-            ],
-            repo_dir.parent,
-        )
-        if result.returncode != 0:
-            raise WhispererError(
-                ErrorCode.INVALID_ARGUMENT,
-                f"Failed to clone repository: {source}",
-                {"stderr": result.stderr},
-            )
+        _clone_public(source, repo_dir)
         canonical = source
         source_kind = SourceKind.GITHUB
     else:

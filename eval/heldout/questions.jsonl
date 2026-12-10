@@ -1,0 +1,10 @@
+{"id":"h1","question":"In math_ops.py what does compute return?","evidence":["math_ops.py:5"],"answer_key":"It returns twice its argument, using x * 2."}
+{"id":"h2","question":"What value does run() pass into compute in app.py?","evidence":["app.py:7"],"answer_key":"It passes 3."}
+{"id":"h3","question":"What names does config_reader list in __all__?","evidence":["config_reader.py:5"],"answer_key":"The only listed name is default_multiplier."}
+{"id":"h4","question":"What number does pipeline.run_pipeline() return and which functions does it call to get there?","evidence":["pipeline.py:7","app.py:7","math_ops.py:5"],"answer_key":"It returns 6. run_pipeline calls app.run, which calls compute(3), and compute doubles 3."}
+{"id":"h5","question":"Where does config_reader.default_multiplier come from, and what value does that function return?","evidence":["config_reader.py:3","settings.py:5"],"answer_key":"config_reader imports it from settings.py, and it returns 2."}
+{"id":"h6","question":"What would running app.py as a script print, and how is that value computed?","evidence":["app.py:11","app.py:7","math_ops.py:5"],"answer_key":"It prints 6. The main guard prints run(), and run calls compute(3), which multiplies 3 by 2."}
+{"id":"h7","question":"Does run_pipeline double its input directly, or which functions implement the calculation?","evidence":["pipeline.py:7","app.py:7","math_ops.py:5"],"answer_key":"run_pipeline takes no input and delegates to app.run, which passes 3 to math_ops.compute; compute performs the multiplication."}
+{"id":"h8","question":"Who originally wrote compute and on what date was it first committed?","evidence":[],"answer_key":"Abstain. Captured source lacks Git authorship history."}
+{"id":"h9","question":"What API rate limit is documented for compute calls?","evidence":[],"answer_key":"Abstain. The fixture does not define a rate limit."}
+{"id":"h10","question":"What did run_pipeline return in last week's production monitoring logs?","evidence":[],"answer_key":"Abstain. The snapshot contains no production monitoring logs."}

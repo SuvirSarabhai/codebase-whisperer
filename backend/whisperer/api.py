@@ -19,6 +19,7 @@ from whisperer.contracts import (
 )
 from whisperer.repo import get_registered_repo, register_repo
 from whisperer.service import (
+    MAX_EVIDENCE_IDS,
     analyze_snapshots,
     ask_snapshot,
     index_snapshot,
@@ -33,6 +34,7 @@ from whisperer.service import (
 )
 
 app = FastAPI(title="Codebase Whisperer API", version="0.0.1")
+MAX_EVIDENCE_QUERY_LENGTH = MAX_EVIDENCE_IDS * (len("chunk_") + 16 + 1) - 1
 
 
 @app.get("/workspace")
@@ -97,7 +99,9 @@ def api_snapshot_explorer(
 
 
 @app.get("/snapshots/{snapshot_id}/evidence")
-def api_snapshot_evidence(snapshot_id: str, ids: str = Query("", max_length=440)) -> dict:
+def api_snapshot_evidence(
+    snapshot_id: str, ids: str = Query("", max_length=MAX_EVIDENCE_QUERY_LENGTH)
+) -> dict:
     return snapshot_evidence(snapshot_id, ids.split(",") if ids else [])
 
 

@@ -61,6 +61,13 @@ def test_api_and_mcp_share_snapshots_and_reports(tmp_path, monkeypatch):
         first_hit = search.json()["chunk_ids"][0]
         hit = client.get(f"/snapshots/{current}/evidence", params={"ids": first_hit})
         assert hit.status_code == 200 and hit.json()["items"][0]["path"] == "sample.py"
+        for count, status in ((20, 200), (21, 422)):
+            boundary = client.get(
+                f"/snapshots/{current}/evidence", params={"ids": ",".join([first_hit] * count)}
+            )
+            assert boundary.status_code == status
+            if count == 20:
+                assert len(boundary.json()["items"]) == 20
         cross_snapshot = client.get(
             f"/snapshots/{base}/evidence", params={"ids": first_hit}
         )

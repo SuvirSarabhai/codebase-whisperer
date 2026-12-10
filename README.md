@@ -59,3 +59,18 @@ pnpm dev
 ```
 
 Open [the local workspace](http://127.0.0.1:3000). See the [frontend README](frontend/README.md) for evaluation inputs and backend configuration.
+
+## Reduced MVP demo
+
+Register a local Python Git repository or the [public demo fixture](https://github.com/SuvirSarabhai/test-for-codebase-whisperer). Index it from Repositories, then search for `compute` in Understand. Evidence opens the captured definition. Graph mode also shows the direct call in `app.py`. Enable External answers explicitly to try a cited question with the provider configured in `.env`.
+
+For Analyse Changes, make a copy of the demo repo, capture a baseline, then add a required `y` parameter to `math_ops.compute` while leaving `app.run` unchanged. Capture the working tree and compare the two snapshots. Expect an S03 finding with paired source evidence. The web app's MCP Integration page shows the three read-only Codex tools and the snapshot and report IDs to pass to them.
+
+The prototype supports Python symbols, simple internal imports and calls, and
+deterministic S01–S03 checks. Dynamic or ambiguous calls remain unresolved.
+Impact paths indicate potential dependents. S05 skipped-test detection,
+incremental indexing, and private remote integration are outside the reduced
+scope. Public clones are shallow, time-limited, and rejected above the managed
+disk quota. Git can briefly exceed that quota while a pack is in flight.
+The local embedding model may need an initial public download. See the
+[evaluation protocol](eval/README.md) for the frozen benchmark.

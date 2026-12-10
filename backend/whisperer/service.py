@@ -7,6 +7,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import Lock
 
 import networkx as nx
 from pydantic import BaseModel
@@ -35,6 +36,7 @@ from whisperer.contracts import (
 from whisperer.graph import build_graph
 from whisperer.qa import ask
 from whisperer.retrieval import (
+    VectorIndex,
     create_chunks,
     index_chunks_fts,
     index_chunks_vector,
@@ -43,6 +45,9 @@ from whisperer.retrieval import (
     retrieve,
 )
 from whisperer.safety import analyze_changes
+
+MAX_EVIDENCE_IDS = 20
+_vector_lock = Lock()
 
 
 class IndexedSnapshot(BaseModel):
@@ -190,7 +195,7 @@ def snapshot_explorer(snapshot_id: str, path: str | None = None) -> dict:
 
 
 def snapshot_evidence(snapshot_id: str, chunk_ids: list[str]) -> dict:
-    if len(chunk_ids) > 20 or any(
+    if len(chunk_ids) > MAX_EVIDENCE_IDS or any(
         not re.fullmatch(r"chunk_[a-f0-9]{16}", identifier) for identifier in chunk_ids
     ):
         raise WhispererError(ErrorCode.INVALID_ARGUMENT, "Provide up to 20 valid chunk IDs")
@@ -232,7 +237,7 @@ def index_snapshot(request: BuildSnapshotRequest) -> IndexedSnapshot:
     vector_diagnostic = None
     if request.build_vectors:
         try:
-            with closing(
+            with _vector_lock, closing(
                 init_vector_index(path.parent / "vectors", snapshot.snapshot_id)
             ) as vector:
                 index_chunks_vector(vector, chunks.chunks)
@@ -260,29 +265,30 @@ def index_snapshot(request: BuildSnapshotRequest) -> IndexedSnapshot:
 def search_snapshot(request: SearchCodeRequest) -> SearchCodeResponse:
     indexed = load_snapshot(request.snapshot_id)
     directory = _record_path("snap", request.snapshot_id).parent
-    vector = None
-    if indexed.vector_ready and request.mode != RetrievalMode.KEYWORD:
-        try:
-            vector = init_vector_index(directory / "vectors", request.snapshot_id, create=False)
-        except (OSError, RuntimeError, ValueError):
-            pass
-    try:
-        fts_uri = (directory / "fts.db").resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(fts_uri, uri=True)) as connection:
-            result = retrieve(
-                indexed.snapshot,
-                request.query,
-                request.mode,
-                request.k,
-                indexed.chunks,
-                indexed.nodes,
-                indexed.edges,
-                connection,
-                vector,
-            )
-    finally:
-        if vector is not None:
-            vector.close()
+    fts_uri = (directory / "fts.db").resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(fts_uri, uri=True)) as connection:
+        if indexed.vector_ready and request.mode != RetrievalMode.KEYWORD:
+            # Chroma clients for a directory share process-local state. Keep
+            # cold model loading and the entire client lifetime serialized.
+            with _vector_lock:
+                try:
+                    with closing(
+                        init_vector_index(directory / "vectors", request.snapshot_id, create=False)
+                    ) as vector:
+                        return _retrieve_snapshot(indexed, request, connection, vector)
+                except (OSError, RuntimeError, ValueError):
+                    pass
+        return _retrieve_snapshot(indexed, request, connection)
+
+
+def _retrieve_snapshot(
+    indexed: IndexedSnapshot, request: SearchCodeRequest, connection: sqlite3.Connection,
+    vector: VectorIndex | None = None,
+) -> SearchCodeResponse:
+    result = retrieve(
+        indexed.snapshot, request.query, request.mode, request.k,
+        indexed.chunks, indexed.nodes, indexed.edges, connection, vector,
+    )
     return SearchCodeResponse(
         chunk_ids=result.chunk_ids,
         scores=result.scores,
