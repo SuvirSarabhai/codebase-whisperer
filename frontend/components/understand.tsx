@@ -69,21 +69,22 @@ function ContextLine() {
 
 export function Home() {
   const [question, setQuestion] = useState<Question>(initial);
-  const { snapshot } = useWorkspace();
+  const { snapshot, catalog } = useWorkspace();
+  const submitted = catalog?.public ? { ...question, mode: "keyword" as const, external: false } : question;
   const router = useRouter();
   return <div className="home">
     <div className="home-hero"><div className="hero-icon"><CodeXml size={33} strokeWidth={1.65} /></div>
       <h1>Codebase Whisperer</h1>
       <p>Search your code, ask questions, and inspect source evidence.</p></div>
     <div className="home-context"><WorkspacePicker /><ContextLine /></div>
-    <div className="home-controls">
+    {!catalog?.public && <div className="home-controls">
       <div className="retrieval-bar"><strong>Retrieval mode</strong><Modes current={question.mode}
         onChange={(mode) => setQuestion({ ...question, mode })} /></div>
       <Consent enabled={question.external} onChange={(external) => setQuestion({ ...question, external })} />
-    </div>
-    <Compose value={question} onChange={setQuestion} compact disabled={snapshot?.status !== "ready"}
+    </div>}
+    <Compose value={submitted} onChange={setQuestion} compact disabled={snapshot?.status !== "ready"}
       submit={() => { if (!snapshot || !question.text.trim()) return;
-        sessionStorage.setItem("whisperer.question", JSON.stringify({ ...question, snapshot: snapshot.snapshot_id }));
+        sessionStorage.setItem("whisperer.question", JSON.stringify({ ...submitted, snapshot: snapshot.snapshot_id }));
         router.push("/understand");
       }} />
     <div className="suggestions"><h2>Try asking</h2><div>{suggestions.map(([Icon, questionText]) =>
@@ -247,6 +248,7 @@ function CallPaths({ result, pending, open, explore }: {
 
 export function Understand() {
   const workspace = useWorkspace();
+  const guest = !!workspace.catalog?.public;
   const snapshotId = workspace.snapshot?.snapshot_id;
   const [question, setQuestion] = useState<Question>(initial);
   const [waiting, setWaiting] = useState<{ snapshot: string; text: string }>();
@@ -276,6 +278,7 @@ export function Understand() {
   const sourceViewer = useRef<HTMLDialogElement>(null);
 
   const execute = useCallback(async (submitted: Question, snapshot: string, remember = true) => {
+    if (guest) submitted = { ...submitted, mode: "keyword", external: false };
     if (!submitted.text.trim() || inFlight.current) return;
     inFlight.current = true;
     setWaiting({ snapshot, text: submitted.text }); setResult(undefined); setError(undefined); setPreview(undefined);
@@ -300,7 +303,7 @@ export function Understand() {
       setQuestion((current) => current.text === submitted.text ? { ...current, text: "" } : current);
     } catch (error) { setError({ snapshot, message: (error as Error).message }); }
     finally { inFlight.current = false; setWaiting(undefined); }
-  }, []);
+  }, [guest]);
 
   useEffect(() => {
     if (workspace.snapshot?.status !== "ready" || !snapshotId) return;
@@ -385,17 +388,17 @@ export function Understand() {
             <span>{workspace.snapshot.nodes.toLocaleString()} symbols</span></div>
             : <Link className="text-button" href="/repositories">Choose or index a repository</Link>}
         </div>
-        <div className="dock-settings">
+        {!guest && <div className="dock-settings">
           <div className="retrieval-bar"><span>Retrieval mode</span>
             <Modes current={question.mode} onChange={(mode) => setQuestion({ ...question, mode })} /></div>
           <Consent enabled={question.external} onChange={(external) => setQuestion({ ...question, external })} />
-        </div>
-        <Compose value={question} onChange={setQuestion} pending={pending} compact
+        </div>}
+        <Compose value={guest ? { ...question, mode: "keyword", external: false } : question} onChange={setQuestion} pending={pending} compact
           disabled={workspace.snapshot?.status !== "ready"}
           submit={() => { if (snapshotId) void execute(question, snapshotId); }} />
       </Panel>
       <Panel className="inspector">
-        <div className="tabs" role="group" aria-label="Result inspector">{inspectorTabs.map(([item, Icon]) =>
+        <div className="tabs" role="group" aria-label="Result inspector">{inspectorTabs.filter(([item]) => !guest || item !== "Call path").map(([item, Icon]) =>
           <button type="button" key={item} aria-pressed={tab === item} className={tab === item ? "active" : ""}
             onClick={() => setTab(item)}><Icon size={15} aria-hidden="true" />{item}</button>)}</div>
         <div className="panel-body stack">

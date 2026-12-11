@@ -8,6 +8,7 @@ import { IndexStatus, SnapshotStatus, useWorkspace } from "./workspace";
 
 export function Repositories() {
   const state = useWorkspace();
+  const guest = !!state.catalog?.public;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [dateBy, setDateBy] = useState("indexed");
@@ -56,6 +57,7 @@ export function Repositories() {
   });
 
   function showAdd() {
+    if (guest) { setKind("github"); setAlsoIndex(true); }
     setAddError(""); setAdding(true); addDialog.current?.showModal();
   }
   function revealNewest() {
@@ -67,7 +69,7 @@ export function Repositories() {
     try {
       const snapshot = await state.runIndexing(id, () => post<{ snapshot_id: string }>("/repos/" + id + "/snapshots", {
         repo_id: id, mode: repo.source_kind === "local" && repo.default_ref === "HEAD" ? "worktree" : "base",
-        build_vectors: vectors,
+        build_vectors: !guest && vectors,
       }));
       if (mounted.current) {
         state.chooseRepo(id); state.chooseSnapshot(snapshot.snapshot_id);
@@ -121,7 +123,8 @@ export function Repositories() {
 
   return <>
     <PageHeading title="Repositories" description="Register a repository, build snapshots, and check indexing readiness."
-      action={<button className="button primary" onClick={showAdd} disabled={!!state.error || registration}><Plus size={18} />Add repository</button>} />
+      action={<button className="button primary" onClick={showAdd} disabled={!state.catalog || !!state.error || registration}><Plus size={18} />Add repository</button>} />
+    {guest && <Message tone="note">Add a public GitHub repository to create a baseline. A guest workspace allows two repositories and expires after six hours.</Message>}
     {building && <Message tone="note">{state.indexingMessage}</Message>}
     {message && !adding && <Message>{message}</Message>}
     {notice && !adding && <Message tone="note">{notice}</Message>}
@@ -160,10 +163,10 @@ export function Repositories() {
                   disabled={building || !repo.available || !!state.error || removing}
                   title={state.indexingMessage || (!repo.available ? "The repository checkout is unavailable." : undefined)}
                   onClick={() => void index(repo)}><Play size={13} />{state.indexes[repo.repo_id]?.status === "building" ? "Indexing…" : "Index"}</button>
-                <button className="button secondary small-button remove-repo" type="button" aria-label={"Remove " + repoName(repo)}
+                {!guest && <button className="button secondary small-button remove-repo" type="button" aria-label={"Remove " + repoName(repo)}
                   title={state.indexingMessage || "Remove repository"} disabled={building || !!state.error || removing}
                   onClick={() => { setRemoval(repo); setRemoveError(""); removeDialog.current?.showModal(); }}>
-                  <Trash2 size={14} /></button></span></td>
+                  <Trash2 size={14} /></button>}</span></td>
               <td><IndexStatus index={state.indexes[repo.repo_id]} snapshot={snapshot} /></td>
               <td>{snapshot ? <span className="inline-nowrap"><span title={snapshot.snapshot_id}>{snapshotLabel(snapshot)}</span>
                 <CopyButton value={snapshot.snapshot_id} label="Copy snapshot ID" compact /></span> : "—"}
@@ -184,12 +187,12 @@ export function Repositories() {
       <Panel title="Add repository" icon={<Plus size={17} />} action={<button className="button quiet icon-button" aria-label="Close form"
         disabled={registration} onClick={() => addDialog.current?.close()}><X size={18} /></button>}>
         <form className="panel-body stack" onSubmit={register}>
-          <div className="segmented" role="group" aria-label="Repository source type">
+          {!guest && <div className="segmented" role="group" aria-label="Repository source type">
             <button type="button" className={"button " + (kind === "local" ? "selected" : "secondary")}
               aria-pressed={kind === "local"} onClick={() => setKind("local")}><Folder size={17} />Local path</button>
             <button type="button" className={"button " + (kind === "github" ? "selected" : "secondary")}
               aria-pressed={kind === "github"} onClick={() => setKind("github")}><Github size={17} />GitHub URL</button>
-          </div>
+          </div>}
           <div className="form-split"><label className="field"><span>{kind === "github" ? "Public GitHub URL" : "Repository path"}</span>
             <input required value={source} placeholder={kind === "github" ? "https://github.com/owner/repository" : "D:\\Projects\\repository"}
               onChange={(e) => setSource(e.target.value)} autoFocus /></label>
@@ -244,9 +247,9 @@ export function Repositories() {
           {state.snapshot?.retrieval_diagnostic && <Message tone="note">{state.snapshot.retrieval_diagnostic}</Message>}
           {state.snapshot?.diagnostics.length ? <details><summary>{state.snapshot.diagnostics.length} capture diagnostics</summary>
             <ul className="diagnostics">{state.snapshot.diagnostics.slice(0, 30).map((entry, i) => <li key={i}>{entry}</li>)}</ul></details> : null}
-          <label className="check"><input type="checkbox" checked={vectors} onChange={(e) => setVectors(e.target.checked)} />
-            Build vector index when indexing</label>
-          {!vectors && <p className="muted small">Use keyword search with this index. Safety analysis is available without vectors.</p>}
+          {!guest && <label className="check"><input type="checkbox" checked={vectors} onChange={(e) => setVectors(e.target.checked)} />
+            Build vector index when indexing</label>}
+          {(guest || !vectors) && <p className="muted small">Use keyword search with this index. Safety analysis is available without vectors.</p>}
         </div>
       </Panel>
     </div>

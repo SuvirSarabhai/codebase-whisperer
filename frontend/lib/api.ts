@@ -19,7 +19,7 @@ export interface ReportSummary {
 }
 export interface Catalog {
   repositories: Repository[]; snapshots: Snapshot[]; reports: ReportSummary[];
-  unreadable: number; root: string; python: string;
+  unreadable: number; root: string; python: string; public?: boolean;
 }
 export interface SourceRef { path: string; start_line: number; end_line: number }
 export interface Evidence extends SourceRef {

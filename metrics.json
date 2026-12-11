@@ -1,0 +1,2078 @@
+{
+  "audited_commit": "b154fce4009b1833b57587ed60a29af294bd9641",
+  "measured_on": "2026-12-11",
+  "fixture": {
+    "whisperer_commit": "c6c96b3ed611ec7d8485986e8e292db6b6bd4269",
+    "fixture": "https://github.com/SuvirSarabhai/test-for-codebase-whisperer.git",
+    "fixture_sha": "c5ff1bbe5626989dff1eea0262cb7d329cb5588f",
+    "snapshot_id": "snap_28b3eea5f10d48ba",
+    "manifest_hash": "d7183ab4d5bf38e8303dca4ab21e3d07b1661542e16503e0cdb4f9e96275770e",
+    "split": "heldout",
+    "question_labels_sha256": "530b69694e139d27e1c769d121e30c003411a78eb7d83ba4a352f1a851f467fe",
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel",
+    "logical_cpus": 8,
+    "versions": {
+      "chromadb": "1.5.9",
+      "sentence-transformers": "6.3.0",
+      "torch": "2.15.0",
+      "mcp": "2.3.0",
+      "ruff": "0.17.6",
+      "mypy": "2.4.1"
+    },
+    "retrieval_modes": [
+      "keyword",
+      "vector",
+      "hybrid",
+      "graph"
+    ],
+    "k": 5,
+    "embedding_model": "BAAI/bge-small-en-v1.5",
+    "provider": "nim",
+    "generation_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "generation_mode": "graph",
+    "generation_k": 8,
+    "context_budget": 4000
+  },
+  "live_perf_snapshot": {
+    "id": "snap_b8074bc3ef6d4fd3",
+    "repo_id": "repo_b36a9bacc41a4a3e",
+    "sha": "c5ff1bbe5626989dff1eea0262cb7d329cb5588f",
+    "manifest_hash": "d7183ab4d5bf38e8303dca4ab21e3d07b1661542e16503e0cdb4f9e96275770e"
+  },
+  "hardware": {
+    "cpu": "Intel Core i7-10610U",
+    "cores": 4,
+    "threads": 8,
+    "ram_bytes": 16942211072,
+    "os": "Windows 11 Pro 10.0.26300",
+    "python": "3.11.9",
+    "node": "24.15.0",
+    "pnpm": "12.23.0"
+  },
+  "commands": {
+    "scale": "& .\\.venv\\Scripts\\python.exe \"$env:TEMP/cw-resume-audit/audit.py\" catalog",
+    "tests": ".\\.venv\\Scripts\\python.exe -m pytest -q -o addopts='' --junitxml \"$env:TEMP/cw-resume-pytest.xml\"",
+    "coverage": "$data=Join-Path $env:TEMP 'cw-resume-audit'\n$py=(Resolve-Path .venv/Scripts/python.exe).Path\n& $py -m pip install --disable-pip-version-check --retries 1 --timeout 8 --target \"$data/coverage-deps\" coverage\n$env:PYTHONPATH=\"$data/coverage-deps\"\n$env:COVERAGE_FILE=\"$data/.coverage\"\n$env:OMP_NUM_THREADS='4'\n$env:MKL_NUM_THREADS='4'\n& $py -m coverage run --source=backend/whisperer -m pytest -q -o addopts=''\n& $py -m coverage json -o \"$data/coverage.json\"",
+    "ci": "Get-Content .github/workflows/ci.yml\n$sha=git rev-parse HEAD\n(Invoke-RestMethod \"https://api.github.com/repos/SuvirSarabhai/codebase-whisperer/actions/runs?head_sha=$sha\").workflow_runs\n(Invoke-RestMethod 'https://api.github.com/repos/SuvirSarabhai/codebase-whisperer/actions/runs/48770215266/jobs').jobs\n.\\.venv\\Scripts\\python.exe -m ruff check backend tests\n.\\.venv\\Scripts\\python.exe -m mypy --config-file backend/pyproject.toml backend/whisperer\n# Run from frontend/\npnpm lint\npnpm typecheck\npnpm build",
+    "hardware": "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors\nGet-CimInstance Win32_ComputerSystem | Select-Object -ExpandProperty TotalPhysicalMemory\nGet-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber\n.\\.venv\\Scripts\\python.exe --version\nnode --version\npnpm --version",
+    "perf": "$env:OMP_NUM_THREADS='4'\n$env:MKL_NUM_THREADS='4'\n$env:HF_HUB_OFFLINE='1'\n& .\\.venv\\Scripts\\python.exe \"$env:TEMP/cw-resume-audit/audit.py\" perf",
+    "ask": "$env:OMP_NUM_THREADS='4'\n$env:MKL_NUM_THREADS='4'\n$env:HF_HUB_OFFLINE='1'\n& .\\.venv\\Scripts\\python.exe \"$env:TEMP/cw-resume-audit/audit.py\" asklive",
+    "transport": "$env:OMP_NUM_THREADS='4'\n$env:MKL_NUM_THREADS='4'\n$env:HF_HUB_OFFLINE='1'\n& .\\.venv\\Scripts\\python.exe \"$env:TEMP/cw-resume-audit/transport.py\"",
+    "frozen": "& .\\.venv\\Scripts\\python.exe \"$env:TEMP/cw-resume-audit/audit.py\" frozen",
+    "probes": "$env:OMP_NUM_THREADS='4'\n$env:MKL_NUM_THREADS='4'\n$env:HF_HUB_OFFLINE='1'\n& .\\.venv\\Scripts\\python.exe \"$env:TEMP/cw-resume-audit/probes.py\"",
+    "fixture": "git -C '../test-codebase-whisperer' cat-file -t c5ff1bbe5626989dff1eea0262cb7d329cb5588f",
+    "safety": "& .\\.venv\\Scripts\\python.exe \"$env:TEMP/cw-resume-audit/audit.py\" frozen\nGet-Content eval/results/p4-20261211/safety.jsonl",
+    "citation": ".\\.venv\\Scripts\\python.exe -m pytest -q tests/integration/test_reduced_mvp.py -k 'provider_citations or evidence_budget or long_answer'",
+    "clean_install": "# Archive / frontend measurement at the same commit\n$clean=Join-Path $env:TEMP 'cw-resume-clean-6384'\ngit archive --format=zip --output \"$clean/source.zip\" HEAD\nExpand-Archive \"$clean/source.zip\" \"$clean/source\"\n# First attempt used `python -m venv \"$clean/venv\"` (3.14.4). Corrected attempt used Python 3.11.\n.\\.venv\\Scripts\\python.exe -m venv \"$clean/venv311\"\n& \"$clean/venv311/Scripts/python.exe\" -m pip install --disable-pip-version-check -e \"$clean/source/backend[dev]\"\n& \"$clean/venv311/Scripts/python.exe\" -m pip check\n& \"$clean/venv311/Scripts/whisperer.exe\" --help\nPush-Location \"$clean/source\"\n& \"$clean/venv311/Scripts/python.exe\" -c \"from fastapi.testclient import TestClient; from whisperer.api import app; assert TestClient(app).get('/workspace').status_code == 200\"\nPop-Location\nPush-Location \"$clean/source/frontend\"\npnpm install --frozen-lockfile\npnpm build\nPop-Location\n# Timed phases used [Diagnostics.Stopwatch]::StartNew() or $timer.Restart()\n# and $timer.Elapsed.TotalSeconds immediately after each phase.",
+    "mcp": "Codex tool call: mcp__whisperer__search_code({\"snapshot_id\":\"snap_5e1e0f1eb45b4121\",\"query\":\"compute\",\"mode\":\"keyword\",\"k\":5})",
+    "browser": "# Browser audit from http://127.0.0.1:3000/understand, public fixture active.\n# Select Keyword, fill Repository question with compute, click Search repository, select math_ops.compute.\n# At /analyse select the controlled local audit fixture, click Capture baseline + worktree, then Run analysis.\n# The fixture committed math_ops.py with compute(x) returning x * 2 and app.py with run() calling compute(3).\n# The working tree added required y to compute. Exact observed report:\nInvoke-RestMethod 'http://127.0.0.1:3000/api/whisperer/reports/report_62ff6a20d6d448d4'",
+    "compare": "& .\\.venv\\Scripts\\python.exe \"$env:TEMP/cw-resume-audit/comparators.py\"\n# Run by the audit driver inside each controlled case:\npython -m ruff check --select F821 --output-format json .\npython -m mypy --follow-imports=normal --no-incremental .\npnpm dlx pyright@1.1.414 --outputjson ."
+  },
+  "sections": {
+    "A": [
+      {
+        "id": 1,
+        "metric": "Tracked physical LOC",
+        "value": {
+          "python_source": {
+            "files": 28,
+            "physical_lines": 6959
+          },
+          "python_tests": {
+            "files": 16,
+            "physical_lines": 2222
+          },
+          "frontend_typescript": {
+            "files": 19,
+            "physical_lines": 1728
+          }
+        },
+        "commands": [
+          "scale"
+        ],
+        "notes": "Includes comments and blank lines. Tests include tracked fixtures. Excludes generated Next.js declarations and CSS."
+      },
+      {
+        "id": 2,
+        "metric": "Python source modules/files",
+        "value": 28,
+        "commands": [
+          "scale"
+        ],
+        "notes": "Tracked .py files in backend/whisperer, including package initializers. No importability claim."
+      },
+      {
+        "id": 3,
+        "metric": "Pytest totals and line coverage",
+        "value": {
+          "pytest": {
+            "collected": 70,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 1,
+            "passed": 69
+          },
+          "coverage_percent": 49.88505747126437,
+          "covered_lines": 1519,
+          "statements": 3045
+        },
+        "commands": [
+          "tests",
+          "coverage"
+        ],
+        "notes": "Coverage.py 7.18.0. Backend line coverage for the instrumented run. Coverage may omit subprocess execution."
+      },
+      {
+        "id": 4,
+        "metric": "Hosted CI and local checks",
+        "value": {
+          "configured_jobs": 3,
+          "jobs": {
+            "Windows Smoke Test": "success",
+            "Backend (Linux)": "success",
+            "Frontend (Linux)": "success"
+          },
+          "local": {
+            "Ruff": "pass",
+            "Pytest": "pass",
+            "frontend lint": "pass",
+            "frontend typecheck": "pass",
+            "frontend build": "pass",
+            "strict backend mypy": [
+              "app.py:7: error: Missing positional argument \"y\" in call to \"compute\"  [call-arg]"
+            ]
+          }
+        },
+        "commands": [
+          "ci"
+        ],
+        "notes": "Hosted run 48770215266 at b154fce. CI marks mypy continue-on-error, so the job result does not establish a clean backend typecheck."
+      }
+    ],
+    "B": [
+      {
+        "id": 5,
+        "metric": "Pinned fixture and commit",
+        "value": {
+          "name": "test-for-codebase-whisperer",
+          "commit": "c5ff1bbe5626989dff1eea0262cb7d329cb5588f",
+          "manifest_hash": "d7183ab4d5bf38e8303dca4ab21e3d07b1661542e16503e0cdb4f9e96275770e"
+        },
+        "commands": [
+          "fixture",
+          "perf"
+        ],
+        "notes": "Git commit verified in the local fixture clone. Captured the commit's Git blobs, and the manifest hash matches the frozen evaluation."
+      },
+      {
+        "id": 6,
+        "metric": "Captured files by type",
+        "value": {
+          "markdown": 1,
+          "python": 8
+        },
+        "commands": [
+          "perf"
+        ],
+        "notes": "9 captured source and documentation files total."
+      },
+      {
+        "id": 7,
+        "metric": "AST symbols by type",
+        "value": {
+          "module": 8,
+          "class": 1,
+          "function": 9,
+          "method": 1
+        },
+        "commands": [
+          "perf"
+        ],
+        "notes": "19 AST symbols plus 8 separate file nodes."
+      },
+      {
+        "id": 8,
+        "metric": "Graph edge counts",
+        "value": {
+          "all_by_type": {
+            "CONTAINS": 19,
+            "IMPORTS": 11,
+            "CALLS": 44
+          },
+          "resolved_by_type": {
+            "CONTAINS": 19,
+            "IMPORTS": 4,
+            "CALLS": 10
+          }
+        },
+        "commands": [
+          "perf"
+        ],
+        "notes": "All edges includes unresolved records. Only resolved edges participate in traversals."
+      },
+      {
+        "id": 9,
+        "metric": "Unresolved edges and parse failures",
+        "value": {
+          "unresolved_edges": 41,
+          "parse_failures": 0
+        },
+        "commands": [
+          "perf"
+        ],
+        "notes": "Counts come from edge resolution and AST parse diagnostics."
+      },
+      {
+        "id": 10,
+        "metric": "Indexed chunks",
+        "value": 25,
+        "commands": [
+          "perf"
+        ],
+        "notes": "Same pinned manifest as the frozen benchmark."
+      }
+    ],
+    "C": [
+      {
+        "id": 11,
+        "metric": "Snapshot capture time",
+        "value": {
+          "cold_s": 1.0334785000013653,
+          "warm_median_s": 1.0079002999846125,
+          "samples_s": [
+            1.0334785000013653,
+            1.0807635999808554,
+            0.9350369999883696
+          ]
+        },
+        "commands": [
+          "hardware",
+          "perf"
+        ],
+        "notes": "Intel Core i7-10610U, 4 cores / 8 threads, 16,942,211,072 RAM bytes, Windows 11 Pro build 26300. One cold and two warm index runs."
+      },
+      {
+        "id": 12,
+        "metric": "Graph build time",
+        "value": {
+          "cold_s": 0.1644971999921836,
+          "warm_median_s": 0.05759310000576079,
+          "samples_s": [
+            0.1644971999921836,
+            0.0629221000126563,
+            0.05226409999886528
+          ]
+        },
+        "commands": [
+          "perf"
+        ],
+        "notes": "AST parse and graph assembly after capture."
+      },
+      {
+        "id": 13,
+        "metric": "Embedding + Chroma build time",
+        "value": {
+          "cold_s": 35.60531889999402,
+          "warm_median_s": 10.460590650007362,
+          "samples_s": [
+            35.60531889999402,
+            10.766028400015784,
+            10.155152899998939
+          ]
+        },
+        "commands": [
+          "perf"
+        ],
+        "notes": "Includes vector client/model initialization and encode/upsert. Initial weights were already cached on disk."
+      },
+      {
+        "id": 14,
+        "metric": "End-to-end indexing time",
+        "value": {
+          "cold_s": 36.94001049999497,
+          "warm_median_s": 11.607061200003955,
+          "samples_s": [
+            36.94001049999497,
+            11.990552800009027,
+            11.223569599998882
+          ]
+        },
+        "commands": [
+          "perf"
+        ],
+        "notes": "Times index_snapshot from capture through record publication. Registration and clone are outside the timer."
+      },
+      {
+        "id": 15,
+        "metric": "Search latency per mode, ms",
+        "value": {
+          "keyword": {
+            "n": 30,
+            "median": 7.616,
+            "p95": 8.924
+          },
+          "vector": {
+            "n": 30,
+            "median": 190.76,
+            "p95": 593.28
+          },
+          "hybrid": {
+            "n": 30,
+            "median": 199.296,
+            "p95": 493.496
+          },
+          "graph": {
+            "n": 30,
+            "median": 195.856,
+            "p95": 311.532
+          }
+        },
+        "commands": [
+          "perf"
+        ],
+        "notes": "Warm in-process retrieval only. 10 identical held-out queries repeated three times per mode at k=5. Nearest-rank p95; no HTTP or LLM. Shared machine load."
+      },
+      {
+        "id": 16,
+        "metric": "End-to-end Ask latency including live provider, ms",
+        "value": {
+          "all_requests": {
+            "n": 10,
+            "median": 3436.268600009498,
+            "p95": 32540.465400001267
+          },
+          "completed": {
+            "n": 9,
+            "median": 3290.626500005601,
+            "p95": 5057.721799996216
+          },
+          "statuses": {
+            "h1": "answered",
+            "h2": "answered",
+            "h3": "answered",
+            "h4": "answered",
+            "h5": "answered",
+            "h6": "generation_unavailable",
+            "h7": "answered",
+            "h8": "insufficient_evidence",
+            "h9": "insufficient_evidence",
+            "h10": "insufficient_evidence"
+          }
+        },
+        "commands": [
+          "ask"
+        ],
+        "notes": "Fresh timings on pinned public source, with explicit opt-in. Includes retrieval, provider request, validation and any retry. Nearest-rank p95; no browser overhead."
+      },
+      {
+        "id": 17,
+        "metric": "Index storage, bytes",
+        "value": {
+          "fts": 114688,
+          "chroma": 598180,
+          "total": 712868
+        },
+        "commands": [
+          "perf"
+        ],
+        "notes": "Logical lengths of SQLite FTS files and Chroma directory files after closure. Excludes record JSON and captured blobs."
+      }
+    ],
+    "D": [
+      {
+        "id": 18,
+        "metric": "Question splits",
+        "value": {
+          "dev": {
+            "direct": 3,
+            "cross-file": 1,
+            "unanswerable": 1
+          },
+          "heldout": {
+            "direct": 3,
+            "cross-file": 4,
+            "unanswerable": 3
+          }
+        },
+        "commands": [
+          "frozen"
+        ],
+        "notes": "5 development; 10 held-out. Cross-file requires labels from two or more files; empty expected evidence is unanswerable."
+      },
+      {
+        "id": 19,
+        "metric": "Frozen retrieval metrics, all answerable",
+        "value": {
+          "keyword": {
+            "n": 7,
+            "frozen_recall_at_5": 0.5714285714285714,
+            "span_macro_recall_at_5": 0.30952380952380953,
+            "mrr_at_5": 0.21428571428571427,
+            "all_spans": 1
+          },
+          "vector": {
+            "n": 7,
+            "frozen_recall_at_5": 1,
+            "span_macro_recall_at_5": 0.8571428571428571,
+            "mrr_at_5": 0.75,
+            "all_spans": 4
+          },
+          "hybrid": {
+            "n": 7,
+            "frozen_recall_at_5": 0.7142857142857143,
+            "span_macro_recall_at_5": 0.5714285714285714,
+            "mrr_at_5": 0.5357142857142857,
+            "all_spans": 2
+          },
+          "graph": {
+            "n": 7,
+            "frozen_recall_at_5": 1,
+            "span_macro_recall_at_5": 0.9047619047619048,
+            "mrr_at_5": 0.8928571428571429,
+            "all_spans": 5
+          }
+        },
+        "commands": [
+          "frozen"
+        ],
+        "notes": "Each mode saw the same saved snapshot and k=5. Frozen Recall@5 is any-hit rate. Span macro recall averages the fraction of labelled spans recovered. MRR is truncated at rank 5."
+      },
+      {
+        "id": 20,
+        "metric": "Hybrid vs keyword and graph vs hybrid deltas",
+        "value": {
+          "hybrid_vs_keyword": {
+            "frozen_recall_at_5": {
+              "absolute": 0.1428571428571429,
+              "relative": 0.25
+            },
+            "span_macro_recall_at_5": {
+              "absolute": 0.26190476190476186,
+              "relative": 0.846153846153846
+            },
+            "mrr_at_5": {
+              "absolute": 0.3214285714285714,
+              "relative": 1.5
+            }
+          },
+          "graph_vs_hybrid": {
+            "frozen_recall_at_5": {
+              "absolute": 0.2857142857142857,
+              "relative": 0.3999999999999999
+            },
+            "span_macro_recall_at_5": {
+              "absolute": 0.33333333333333337,
+              "relative": 0.5833333333333335
+            },
+            "mrr_at_5": {
+              "absolute": 0.3571428571428572,
+              "relative": 0.6666666666666667
+            }
+          }
+        },
+        "commands": [
+          "frozen"
+        ],
+        "notes": "Absolute differences on the 0–1 scale; relative is (new/old) − 1."
+      },
+      {
+        "id": 21,
+        "metric": "Cross-file metrics and deltas",
+        "value": {
+          "metrics": {
+            "keyword": {
+              "n": 4,
+              "frozen_recall_at_5": 0.75,
+              "span_macro_recall_at_5": 0.29166666666666663,
+              "mrr_at_5": 0.29166666666666663,
+              "all_spans": 0
+            },
+            "vector": {
+              "n": 4,
+              "frozen_recall_at_5": 1,
+              "span_macro_recall_at_5": 0.75,
+              "mrr_at_5": 0.8125,
+              "all_spans": 1
+            },
+            "hybrid": {
+              "n": 4,
+              "frozen_recall_at_5": 1,
+              "span_macro_recall_at_5": 0.75,
+              "mrr_at_5": 0.6875,
+              "all_spans": 1
+            },
+            "graph": {
+              "n": 4,
+              "frozen_recall_at_5": 1,
+              "span_macro_recall_at_5": 0.8333333333333333,
+              "mrr_at_5": 0.8125,
+              "all_spans": 2
+            }
+          },
+          "deltas": {
+            "hybrid_vs_keyword": {
+              "frozen_recall_at_5": {
+                "absolute": 0.25,
+                "relative": 0.33333333333333326
+              },
+              "span_macro_recall_at_5": {
+                "absolute": 0.45833333333333337,
+                "relative": 1.5714285714285716
+              },
+              "mrr_at_5": {
+                "absolute": 0.39583333333333337,
+                "relative": 1.3571428571428577
+              }
+            },
+            "graph_vs_hybrid": {
+              "frozen_recall_at_5": {
+                "absolute": 0,
+                "relative": 0.0
+              },
+              "span_macro_recall_at_5": {
+                "absolute": 0.08333333333333326,
+                "relative": 0.11111111111111094
+              },
+              "mrr_at_5": {
+                "absolute": 0.125,
+                "relative": 0.18181818181818188
+              }
+            }
+          }
+        },
+        "commands": [
+          "frozen"
+        ],
+        "notes": "Four cross-file held-out cases."
+      },
+      {
+        "id": 22,
+        "metric": "Per-question outcomes and failure cases",
+        "value": {
+          "question_count": 10,
+          "any_hit_misses": {
+            "keyword": [
+              "h1",
+              "h2",
+              "h6"
+            ],
+            "vector": [],
+            "hybrid": [
+              "h1",
+              "h2"
+            ],
+            "graph": []
+          },
+          "answer_failure": "h6"
+        },
+        "commands": [
+          "frozen"
+        ],
+        "notes": "See per-question table. Unanswerable cases are excluded from ranked relevance metrics."
+      },
+      {
+        "id": 23,
+        "metric": "Evidence budget, chunks, and truncation",
+        "value": {
+          "mean_prepared_chunks": 5.2,
+          "fresh_truncation_flags": 10,
+          "fresh_mean_chunks_per_http_response": 4.909090909090909,
+          "fresh_mean_utf8_evidence_bytes_per_http_response": 2809.818181818182,
+          "fresh_http_responses": 11,
+          "actual_evidence_tokens": "NOT AVAILABLE",
+          "truncation_flags": 10,
+          "context_omission_diagnostics": 9
+        },
+        "commands": [
+          "frozen",
+          "transport"
+        ],
+        "notes": "Prepared mean and truncation flags use the frozen run. A fresh opted-in transport probe measures excerpt counts and UTF-8 bytes on provider attempts with an HTTP response. Evidence-only provider tokenizer counts are unavailable."
+      }
+    ],
+    "E": [
+      {
+        "id": 24,
+        "metric": "Citation validity",
+        "value": {
+          "valid": 15,
+          "total": 15,
+          "rate": 1.0
+        },
+        "commands": [
+          "frozen"
+        ],
+        "notes": "Returned citations validated against the supplied snapshot evidence. Separate from whether an answer is supported."
+      },
+      {
+        "id": 25,
+        "metric": "Fabricated or stale citations rejected",
+        "value": {
+          "explicit_fabricated_test_count": 1,
+          "stale_test_count": 1,
+          "eval_rejected_count": "NOT AVAILABLE"
+        },
+        "commands": [
+          "citation",
+          "probes",
+          "frozen"
+        ],
+        "notes": "Existing test supplies one fabricated ID; the audit probe supplies one stale ID from a different snapshot. Both verify rejection and retry. Frozen output does not preserve rejected IDs or separate validation errors from provider errors."
+      },
+      {
+        "id": 26,
+        "metric": "Abstention",
+        "value": {
+          "correct_unanswerable": 3,
+          "total_unanswerable": 3,
+          "false_abstentions": 0,
+          "total_answerable": 7,
+          "generation_unavailable_on_answerable": 1
+        },
+        "commands": [
+          "frozen"
+        ],
+        "notes": "h6 is a generation-unavailable outcome and remains separate from insufficient evidence."
+      },
+      {
+        "id": 27,
+        "metric": "Semantic support",
+        "value": {
+          "supported": 6,
+          "reviewed_answers": 6,
+          "rate": 1.0,
+          "coverage_of_answerable": 0.8571428571428571
+        },
+        "commands": [
+          "frozen"
+        ],
+        "notes": "Historical human review in limitations.md. The seventh answerable case had no answer. No independent new adjudication."
+      },
+      {
+        "id": 28,
+        "metric": "Provider, retry policy and outage fallback",
+        "value": {
+          "provider": "nim",
+          "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          "timeout_s": 45,
+          "max_retries": 1,
+          "mock_outage_activations": 1,
+          "mock_outage_attempts": 2
+        },
+        "commands": [
+          "ask",
+          "probes"
+        ],
+        "notes": "45-second HTTP client timeout per attempt. Mocked connection errors exercise generation-unavailable, with no observed provider failover."
+      }
+    ],
+    "F": [
+      {
+        "id": 29,
+        "metric": "Frozen safety fixtures by rule and case class",
+        "value": {
+          "total": 12,
+          "S01": {
+            "positive": 1,
+            "negative": 0,
+            "unsupported": 0
+          },
+          "S02": {
+            "positive": 1,
+            "negative": 0,
+            "unsupported": 0
+          },
+          "S03": {
+            "positive": 4,
+            "negative": 2,
+            "unsupported": 1
+          },
+          "I01": {
+            "positive": 2,
+            "negative": 0,
+            "unsupported": 0
+          },
+          "shared_line_shift_negative": 1
+        },
+        "commands": [
+          "safety"
+        ],
+        "notes": "Each case counted once by its primary purpose. The separate location-only negative is shared across symbol comparisons. Cycle/cap is an I01 positive boundary case."
+      },
+      {
+        "id": 30,
+        "metric": "Fixture outcomes, false confirmed findings/misses",
+        "value": {
+          "passed": 12,
+          "failed": 0,
+          "false_positive": 0,
+          "false_negative": 0
+        },
+        "commands": [
+          "safety"
+        ],
+        "notes": "See fixture table. FP/FN count the confirmed rule sets on the 10 cases with rule labels."
+      },
+      {
+        "id": 31,
+        "metric": "Location-only change",
+        "value": {
+          "passed": true,
+          "changed_symbols": 0,
+          "confirmed_findings": 0,
+          "impact_paths": 0
+        },
+        "commands": [
+          "safety"
+        ],
+        "notes": "A prepended blank line in math_ops.py; one frozen case."
+      },
+      {
+        "id": 32,
+        "metric": "Impact bounds, cap and cycle",
+        "value": {
+          "default_depth": 3,
+          "default_visited_cap_with_seed": 200,
+          "cap_case_returned_paths": 2,
+          "cap_case_truncated": true,
+          "cycle_check": "pass"
+        },
+        "commands": [
+          "safety",
+          "tests"
+        ],
+        "notes": "Cap-specific test sets a two-path limit and checks paths have no repeated vertices. The standalone test_cycle_termination also passed in pytest."
+      },
+      {
+        "id": 33,
+        "metric": "Unresolved relationship counts in reports",
+        "value": [
+          {
+            "case": "s01_removed",
+            "unresolved_base_edges": 1,
+            "unresolved_current_edges": 2
+          },
+          {
+            "case": "s02_broken_import",
+            "unresolved_base_edges": 1,
+            "unresolved_current_edges": 2
+          },
+          {
+            "case": "s03_missing",
+            "unresolved_base_edges": 1,
+            "unresolved_current_edges": 1
+          },
+          {
+            "case": "s03_extra",
+            "unresolved_base_edges": 1,
+            "unresolved_current_edges": 1
+          },
+          {
+            "case": "s03_keyword",
+            "unresolved_base_edges": 1,
+            "unresolved_current_edges": 1
+          },
+          {
+            "case": "s03_duplicate",
+            "unresolved_base_edges": 1,
+            "unresolved_current_edges": 1
+          },
+          {
+            "case": "valid_caller",
+            "unresolved_base_edges": 1,
+            "unresolved_current_edges": 1
+          },
+          {
+            "case": "valid_default",
+            "unresolved_base_edges": 1,
+            "unresolved_current_edges": 1
+          },
+          {
+            "case": "line_shift",
+            "unresolved_base_edges": 1,
+            "unresolved_current_edges": 1
+          },
+          {
+            "case": "unsupported_unpacking",
+            "unresolved_base_edges": 1,
+            "unresolved_current_edges": 1
+          }
+        ],
+        "commands": [
+          "safety"
+        ],
+        "notes": "Counts are per report and can repeat the same baseline relationships across fixtures."
+      },
+      {
+        "id": 34,
+        "metric": "Report generation without LLM/network",
+        "value": true,
+        "commands": [
+          "probes"
+        ],
+        "notes": "Python socket connection and generation calls forced to fail during analysis. Reopened the saved S03 report."
+      }
+    ],
+    "G": [
+      {
+        "id": 35,
+        "metric": "No target import or execution in controlled probe",
+        "value": true,
+        "commands": [
+          "probes"
+        ],
+        "notes": "Top-level code in the controlled source would write a sentinel if imported or executed. No sentinel was written during index, search or analysis."
+      },
+      {
+        "id": 36,
+        "metric": "Path escape, symlink, URL allowlist and shell-free Git",
+        "value": {
+          "path_escape_http": 404,
+          "symlink": "PASS",
+          "non_allowlisted_urls": {
+            "https://example.com/owner/repo": "invalid_argument",
+            "http://github.com/owner/repo": "invalid_argument",
+            "https://github.com.evil.example/owner/repo": "invalid_argument"
+          },
+          "shell_free_git": true
+        },
+        "commands": [
+          "probes"
+        ],
+        "notes": "Symlink probe needs OS permission. Non-allowlisted hosts were rejected before any download. Git test checks list arguments and shell-disabled behaviour."
+      },
+      {
+        "id": 37,
+        "metric": "Graph, chunk, FTS and vector isolation",
+        "value": [
+          "keyword",
+          "vector",
+          "graph"
+        ],
+        "commands": [
+          "probes",
+          "tests"
+        ],
+        "notes": "Fresh snapshots expose different symbols and disjoint chunk IDs. Keyword, vector and graph searches return only the selected snapshot's chunks. Existing API/stdio test also rejects cross-snapshot evidence lookup."
+      },
+      {
+        "id": 38,
+        "metric": "Secret exclusion, log redaction, opt-in",
+        "value": {
+          "secret_capture_probe": true,
+          "secret_prompt_test": true,
+          "log_redaction_test": "NOT AVAILABLE",
+          "opt_in_probe": true
+        },
+        "commands": [
+          "probes",
+          "citation"
+        ],
+        "notes": "No dedicated log-redaction test located. Config credentials are also covered by the existing workspace settings test. Evidence supports the tested patterns only."
+      },
+      {
+        "id": 39,
+        "metric": "Clean README installation",
+        "value": {
+          "first_backend_attempt": {
+            "python": "3.14.4",
+            "exit_code": 1,
+            "elapsed_s": 50.6130144,
+            "reason": "requires >=3.11,<3.13"
+          },
+          "python_3_11_backend_install": {
+            "python": "3.11.9",
+            "exit_code": 0,
+            "elapsed_s": 709.9486479,
+            "includes_venv_creation": true,
+            "pip_check": "No broken requirements found",
+            "cli_help": "passed",
+            "fastapi_workspace_http": 200
+          },
+          "frontend_frozen_install": {
+            "exit_code": 0,
+            "elapsed_s": 118.5651762
+          },
+          "frontend_production_build": {
+            "exit_code": 0,
+            "elapsed_s": 20.5645142
+          }
+        },
+        "commands": [
+          "clean_install"
+        ],
+        "notes": "Fresh Git archive, venv and frontend node_modules; existing machine caches allowed. Times exclude archive extraction. The first run used system Python 3.14.4 and hit the package version constraint. The Python 3.11 retry, pip check, CLI help and FastAPI workspace smoke succeeded."
+      }
+    ],
+    "H": [
+      {
+        "id": 40,
+        "metric": "Read-only and bounded MCP tools",
+        "value": {
+          "read_only_annotations": {
+            "search_code": true,
+            "impact_of_change": true,
+            "get_change_report": true
+          },
+          "limits": {
+            "search_code": {
+              "k_max": 20,
+              "query_max_chars": 1000,
+              "preview_max_chars": 600
+            },
+            "impact_of_change": {
+              "depth_max": 5,
+              "limit_max": 50
+            },
+            "get_change_report": {
+              "entries_per_large_section": 50
+            }
+          }
+        },
+        "commands": [
+          "probes"
+        ],
+        "notes": "Bounds from backend/whisperer/mcp_server.py. No mutation/execute tools exposed."
+      },
+      {
+        "id": 41,
+        "metric": "Real Codex MCP call",
+        "value": {
+          "date": "2026-12-11",
+          "tool": "search_code",
+          "result": "5 hits. math_ops.compute at math_ops.py:3–5.",
+          "snapshot": "snap_5e1e0f1eb45b4121",
+          "symbol": "sym_f1fd83d55e57fb87"
+        },
+        "commands": [
+          "mcp"
+        ],
+        "notes": "Fresh connected tool call, plus frozen codex-mcp.jsonl contains search and S03 report retrieval."
+      },
+      {
+        "id": 42,
+        "metric": "FastAPI routes and Next.js workflow evidence",
+        "value": {
+          "application_routes": 18,
+          "frontend_workflow_observations": {
+            "understand": "8 local keyword hits for compute; selected math_ops.compute at math_ops.py:3-5",
+            "analyse": "Captured baseline plus worktree and ran the comparison in the browser; confirmed S03 (missing y)",
+            "report": "report_62ff6a20d6d448d4",
+            "base": "snap_34c48b99ee6141f8",
+            "worktree": "snap_e864fde9de52430c"
+          },
+          "browser_understand": "Local Keyword search for compute returned 8 hits. Selected math_ops.compute at math_ops.py:3–5.",
+          "browser_analyse": "Browser captured both snapshots and displayed the confirmed S03 report."
+        },
+        "commands": [
+          "scale",
+          "browser",
+          "tests"
+        ],
+        "notes": "Count is HTTP method/path pairs excluding auto-generated docs. Both workflows passed in the live Next.js UI. The temporary Analyse fixture registration was removed afterward."
+      },
+      {
+        "id": 43,
+        "metric": "CLI/API/MCP result agreement",
+        "value": {
+          "snapshot": "snap_5e06d51c1bab46fd",
+          "query": "compute",
+          "mode": "keyword",
+          "k": 5,
+          "ids": [
+            "chunk_8a12d009ab916cdb",
+            "chunk_6ac5ef41d1e0ee4b",
+            "chunk_3e3802fde854a057"
+          ],
+          "scores": [
+            -1.3364485981308413e-06,
+            -1.2327586206896552e-06,
+            -9.181380417335472e-07
+          ],
+          "provenance_equal": true
+        },
+        "commands": [
+          "probes"
+        ],
+        "notes": "Backend and MCP agree in standing tests; scoped fresh check also compares CLI ordered chunk IDs, scores and provenance on one query."
+      }
+    ],
+    "I": [
+      {
+        "id": 44,
+        "metric": "Ruff/mypy/Pyright comparison",
+        "value": {
+          "source_edit_cases": 10,
+          "labelled_positive_cases": 6,
+          "positive_detected": {
+            "Whisperer": 6,
+            "Ruff F821": 1,
+            "mypy": 5,
+            "Pyright": 6
+          },
+          "all_cases_with_diagnostic": {
+            "Whisperer": 6,
+            "Ruff F821": 1,
+            "mypy": 6,
+            "Pyright": 7
+          }
+        },
+        "commands": [
+          "compare"
+        ],
+        "notes": "Fresh rerun of all 10 controlled source edits. Both type checkers also flag the unpacking case outside Whisperer's supported rule subset. The two I01 graph-only assertions have no comparable compiler-style diagnostic."
+      }
+    ]
+  },
+  "frozen_per_question": [
+    {
+      "id": "h1",
+      "kind": "direct",
+      "question": "In math_ops.py what does compute return?",
+      "ranks": {
+        "keyword": null,
+        "vector": 2,
+        "hybrid": null,
+        "graph": 1
+      },
+      "all_spans_modes": [
+        "vector",
+        "graph"
+      ],
+      "answer": "answered"
+    },
+    {
+      "id": "h2",
+      "kind": "direct",
+      "question": "What value does run() pass into compute in app.py?",
+      "ranks": {
+        "keyword": null,
+        "vector": 2,
+        "hybrid": null,
+        "graph": 1
+      },
+      "all_spans_modes": [
+        "vector",
+        "graph"
+      ],
+      "answer": "answered"
+    },
+    {
+      "id": "h3",
+      "kind": "direct",
+      "question": "What names does config_reader list in __all__?",
+      "ranks": {
+        "keyword": 3,
+        "vector": 1,
+        "hybrid": 1,
+        "graph": 1
+      },
+      "all_spans_modes": [
+        "keyword",
+        "vector",
+        "hybrid",
+        "graph"
+      ],
+      "answer": "answered"
+    },
+    {
+      "id": "h4",
+      "kind": "cross-file",
+      "question": "What number does pipeline.run_pipeline() return and which functions does it call to get there?",
+      "ranks": {
+        "keyword": 3,
+        "vector": 1,
+        "hybrid": 1,
+        "graph": 1
+      },
+      "all_spans_modes": [],
+      "answer": "answered"
+    },
+    {
+      "id": "h5",
+      "kind": "cross-file",
+      "question": "Where does config_reader.default_multiplier come from, and what value does that function return?",
+      "ranks": {
+        "keyword": 3,
+        "vector": 1,
+        "hybrid": 2,
+        "graph": 1
+      },
+      "all_spans_modes": [
+        "vector",
+        "hybrid",
+        "graph"
+      ],
+      "answer": "answered"
+    },
+    {
+      "id": "h6",
+      "kind": "cross-file",
+      "question": "What would running app.py as a script print, and how is that value computed?",
+      "ranks": {
+        "keyword": null,
+        "vector": 4,
+        "hybrid": 4,
+        "graph": 4
+      },
+      "all_spans_modes": [],
+      "answer": "generation_unavailable"
+    },
+    {
+      "id": "h7",
+      "kind": "cross-file",
+      "question": "Does run_pipeline double its input directly, or which functions implement the calculation?",
+      "ranks": {
+        "keyword": 2,
+        "vector": 1,
+        "hybrid": 1,
+        "graph": 1
+      },
+      "all_spans_modes": [
+        "graph"
+      ],
+      "answer": "answered"
+    },
+    {
+      "id": "h8",
+      "kind": "unanswerable",
+      "question": "Who originally wrote compute and on what date was it first committed?",
+      "ranks": {
+        "keyword": null,
+        "vector": null,
+        "hybrid": null,
+        "graph": null
+      },
+      "all_spans_modes": [],
+      "answer": "insufficient_evidence"
+    },
+    {
+      "id": "h9",
+      "kind": "unanswerable",
+      "question": "What API rate limit is documented for compute calls?",
+      "ranks": {
+        "keyword": null,
+        "vector": null,
+        "hybrid": null,
+        "graph": null
+      },
+      "all_spans_modes": [],
+      "answer": "insufficient_evidence"
+    },
+    {
+      "id": "h10",
+      "kind": "unanswerable",
+      "question": "What did run_pipeline return in last week's production monitoring logs?",
+      "ranks": {
+        "keyword": null,
+        "vector": null,
+        "hybrid": null,
+        "graph": null
+      },
+      "all_spans_modes": [],
+      "answer": "insufficient_evidence"
+    }
+  ],
+  "frozen_safety_cases": [
+    {
+      "case": "s01_removed",
+      "pass": true,
+      "expected": [
+        "S01"
+      ],
+      "actual": [
+        "S01"
+      ],
+      "changed_symbols": 4,
+      "unresolved": {
+        "unresolved_base_edges": 1,
+        "unresolved_current_edges": 2
+      },
+      "truncated": false,
+      "path_count": 1
+    },
+    {
+      "case": "s02_broken_import",
+      "pass": true,
+      "expected": [
+        "S02"
+      ],
+      "actual": [
+        "S02"
+      ],
+      "changed_symbols": 3,
+      "unresolved": {
+        "unresolved_base_edges": 1,
+        "unresolved_current_edges": 2
+      },
+      "truncated": false,
+      "path_count": 1
+    },
+    {
+      "case": "s03_missing",
+      "pass": true,
+      "expected": [
+        "S03"
+      ],
+      "actual": [
+        "S03"
+      ],
+      "changed_symbols": 3,
+      "unresolved": {
+        "unresolved_base_edges": 1,
+        "unresolved_current_edges": 1
+      },
+      "truncated": false,
+      "path_count": 8
+    },
+    {
+      "case": "s03_extra",
+      "pass": true,
+      "expected": [
+        "S03"
+      ],
+      "actual": [
+        "S03"
+      ],
+      "changed_symbols": 3,
+      "unresolved": {
+        "unresolved_base_edges": 1,
+        "unresolved_current_edges": 1
+      },
+      "truncated": false,
+      "path_count": 8
+    },
+    {
+      "case": "s03_keyword",
+      "pass": true,
+      "expected": [
+        "S03"
+      ],
+      "actual": [
+        "S03"
+      ],
+      "changed_symbols": 6,
+      "unresolved": {
+        "unresolved_base_edges": 1,
+        "unresolved_current_edges": 1
+      },
+      "truncated": false,
+      "path_count": 14
+    },
+    {
+      "case": "s03_duplicate",
+      "pass": true,
+      "expected": [
+        "S03"
+      ],
+      "actual": [
+        "S03"
+      ],
+      "changed_symbols": 6,
+      "unresolved": {
+        "unresolved_base_edges": 1,
+        "unresolved_current_edges": 1
+      },
+      "truncated": false,
+      "path_count": 14
+    },
+    {
+      "case": "valid_caller",
+      "pass": true,
+      "expected": [],
+      "actual": [],
+      "changed_symbols": 6,
+      "unresolved": {
+        "unresolved_base_edges": 1,
+        "unresolved_current_edges": 1
+      },
+      "truncated": false,
+      "path_count": 14
+    },
+    {
+      "case": "valid_default",
+      "pass": true,
+      "expected": [],
+      "actual": [],
+      "changed_symbols": 3,
+      "unresolved": {
+        "unresolved_base_edges": 1,
+        "unresolved_current_edges": 1
+      },
+      "truncated": false,
+      "path_count": 8
+    },
+    {
+      "case": "line_shift",
+      "pass": true,
+      "expected": [],
+      "actual": [],
+      "changed_symbols": 0,
+      "unresolved": {
+        "unresolved_base_edges": 1,
+        "unresolved_current_edges": 1
+      },
+      "truncated": false,
+      "path_count": 0
+    },
+    {
+      "case": "unsupported_unpacking",
+      "pass": true,
+      "expected": [],
+      "actual": [],
+      "changed_symbols": 6,
+      "unresolved": {
+        "unresolved_base_edges": 1,
+        "unresolved_current_edges": 1
+      },
+      "truncated": false,
+      "path_count": 14
+    },
+    {
+      "case": "impact_chain",
+      "pass": true,
+      "expected": null,
+      "actual": [],
+      "changed_symbols": 0,
+      "unresolved": null,
+      "truncated": false,
+      "path_count": 4
+    },
+    {
+      "case": "impact_cycle_and_cap",
+      "pass": true,
+      "expected": null,
+      "actual": [],
+      "changed_symbols": 0,
+      "unresolved": null,
+      "truncated": true,
+      "path_count": 2
+    }
+  ],
+  "static_tool_comparisons": [
+    {
+      "fixture": "s01_removed",
+      "analyzer": [
+        "S01"
+      ],
+      "expected": [
+        "S01"
+      ],
+      "ruff": [
+        {
+          "code": "F821",
+          "file": "legacy.py",
+          "line": 2,
+          "message": "Undefined name `legacy_label`"
+        }
+      ],
+      "mypy": [],
+      "pyright": [
+        {
+          "rule": "reportUndefinedVariable",
+          "file": "legacy.py",
+          "line": 2,
+          "message": "\"legacy_label\" is not defined"
+        }
+      ]
+    },
+    {
+      "fixture": "s02_broken_import",
+      "analyzer": [
+        "S02"
+      ],
+      "expected": [
+        "S02"
+      ],
+      "ruff": [],
+      "mypy": [
+        "config_reader.py:3: error: Module \"settings\" has no attribute \"default_multiplier\"  [attr-defined]"
+      ],
+      "pyright": [
+        {
+          "rule": "reportAttributeAccessIssue",
+          "file": "config_reader.py",
+          "line": 3,
+          "message": "\"default_multiplier\" is unknown import symbol"
+        }
+      ]
+    },
+    {
+      "fixture": "s03_missing",
+      "analyzer": [
+        "S03"
+      ],
+      "expected": [
+        "S03"
+      ],
+      "ruff": [],
+      "mypy": [
+        "app.py:7: error: Missing positional argument \"y\" in call to \"compute\"  [call-arg]"
+      ],
+      "pyright": [
+        {
+          "rule": "reportCallIssue",
+          "file": "app.py",
+          "line": 7,
+          "message": "Argument missing for parameter \"y\""
+        }
+      ]
+    },
+    {
+      "fixture": "s03_extra",
+      "analyzer": [
+        "S03"
+      ],
+      "expected": [
+        "S03"
+      ],
+      "ruff": [],
+      "mypy": [
+        "app.py:7: error: Too many arguments for \"compute\"  [call-arg]"
+      ],
+      "pyright": [
+        {
+          "rule": "reportCallIssue",
+          "file": "app.py",
+          "line": 7,
+          "message": "Expected 0 positional arguments"
+        }
+      ]
+    },
+    {
+      "fixture": "s03_keyword",
+      "analyzer": [
+        "S03"
+      ],
+      "expected": [
+        "S03"
+      ],
+      "ruff": [],
+      "mypy": [
+        "app.py:7: error: Unexpected keyword argument \"x\" for \"compute\"  [call-arg]"
+      ],
+      "pyright": [
+        {
+          "rule": "reportCallIssue",
+          "file": "app.py",
+          "line": 7,
+          "message": "Argument missing for parameter \"value\""
+        },
+        {
+          "rule": "reportCallIssue",
+          "file": "app.py",
+          "line": 7,
+          "message": "No parameter named \"x\""
+        }
+      ]
+    },
+    {
+      "fixture": "s03_duplicate",
+      "analyzer": [
+        "S03"
+      ],
+      "expected": [
+        "S03"
+      ],
+      "ruff": [],
+      "mypy": [
+        "app.py:7: error: \"compute\" gets multiple values for keyword argument \"x\"  [misc]",
+        "app.py:7: error: Missing positional argument \"y\" in call to \"compute\"  [call-arg]"
+      ],
+      "pyright": [
+        {
+          "rule": "reportCallIssue",
+          "file": "app.py",
+          "line": 7,
+          "message": "Argument missing for parameter \"y\""
+        },
+        {
+          "rule": "reportCallIssue",
+          "file": "app.py",
+          "line": 7,
+          "message": "Parameter \"x\" is already assigned"
+        }
+      ]
+    },
+    {
+      "fixture": "valid_caller",
+      "analyzer": [],
+      "expected": [],
+      "ruff": [],
+      "mypy": [],
+      "pyright": []
+    },
+    {
+      "fixture": "valid_default",
+      "analyzer": [],
+      "expected": [],
+      "ruff": [],
+      "mypy": [],
+      "pyright": []
+    },
+    {
+      "fixture": "line_shift",
+      "analyzer": [],
+      "expected": [],
+      "ruff": [],
+      "mypy": [],
+      "pyright": []
+    },
+    {
+      "fixture": "unsupported_unpacking",
+      "analyzer": [],
+      "expected": [],
+      "ruff": [],
+      "mypy": [
+        "app.py:7: error: Missing positional argument \"y\" in call to \"compute\"  [call-arg]"
+      ],
+      "pyright": [
+        {
+          "rule": "reportCallIssue",
+          "file": "app.py",
+          "line": 7,
+          "message": "Argument missing for parameter \"y\""
+        }
+      ]
+    }
+  ],
+  "raw_performance": {
+    "builds_seconds": [
+      {
+        "capture_snapshot": 1.0334785000013653,
+        "build_graph": 0.1644971999921836,
+        "create_chunks": 0.03281279999646358,
+        "index_chunks_fts": 0.0087399999902118,
+        "init_vector_index": 22.969325199985178,
+        "index_chunks_vector": 12.63599370000884,
+        "end_to_end": 36.94001049999497,
+        "embedding_plus_chroma": 35.60531889999402
+      },
+      {
+        "capture_snapshot": 1.0807635999808554,
+        "build_graph": 0.0629221000126563,
+        "create_chunks": 0.007015899987891316,
+        "index_chunks_fts": 0.008411499991780147,
+        "init_vector_index": 0.15603340000961907,
+        "index_chunks_vector": 10.609995000006165,
+        "end_to_end": 11.990552800009027,
+        "embedding_plus_chroma": 10.766028400015784
+      },
+      {
+        "capture_snapshot": 0.9350369999883696,
+        "build_graph": 0.05226409999886528,
+        "create_chunks": 0.00738569998065941,
+        "index_chunks_fts": 0.008372400014195591,
+        "init_vector_index": 0.1795773000048939,
+        "index_chunks_vector": 9.975575599994045,
+        "end_to_end": 11.223569599998882,
+        "embedding_plus_chroma": 10.155152899998939
+      }
+    ],
+    "queries_ms": {
+      "keyword": {
+        "n": 30,
+        "median": 7.615700000314973,
+        "p95": 8.923600020352751,
+        "samples": [
+          7.9240000050049275,
+          7.62140000006184,
+          7.083000004058704,
+          9.122499992372468,
+          8.261000009952113,
+          7.96950000221841,
+          7.289100001798943,
+          7.128400000510737,
+          7.426600001053885,
+          7.883099984610453,
+          6.923700013430789,
+          5.782499996712431,
+          6.9216000265441835,
+          7.380600000033155,
+          7.610000000568107,
+          7.731899997452274,
+          8.16800000029616,
+          7.59019999532029,
+          6.907400005729869,
+          8.072199998423457,
+          7.214499986730516,
+          7.983699993928894,
+          7.048100000247359,
+          8.923600020352751,
+          8.519399998476729,
+          8.564299991121516,
+          8.455199975287542,
+          7.652200001757592,
+          7.413299987092614,
+          7.465100003173575
+        ]
+      },
+      "vector": {
+        "n": 30,
+        "median": 190.76024999958463,
+        "p95": 593.2802000024822,
+        "samples": [
+          201.95449999300763,
+          208.41740001924336,
+          175.3348000056576,
+          156.69559998787008,
+          162.51609998289496,
+          161.60429999581538,
+          171.87200000626035,
+          166.1587000126019,
+          166.22650000499561,
+          173.27499997918494,
+          157.29639999335632,
+          227.7963000233285,
+          167.8167000063695,
+          189.6061000006739,
+          167.91650000959635,
+          176.09240001183935,
+          443.572000018321,
+          260.7991000113543,
+          178.99870002293028,
+          278.6219000117853,
+          191.91439999849536,
+          309.02879999484867,
+          593.2802000024822,
+          1136.5304999926593,
+          198.28060001600534,
+          397.97260001068935,
+          205.90629999060184,
+          186.87440000940114,
+          327.98970001749694,
+          396.31560002453625
+        ]
+      },
+      "hybrid": {
+        "n": 30,
+        "median": 199.2960499919718,
+        "p95": 493.49640001310036,
+        "samples": [
+          323.8689999852795,
+          168.86209999211133,
+          264.2965999839362,
+          172.361600009026,
+          293.38250000728294,
+          174.078100011684,
+          172.95540001941845,
+          175.4713999980595,
+          154.69280001707375,
+          161.4879000117071,
+          168.59509999630973,
+          188.5619999957271,
+          250.1850000116974,
+          184.44390001241118,
+          174.10420000669546,
+          199.93390000308864,
+          239.54440001398325,
+          155.7893000135664,
+          176.76030000438914,
+          230.31069998978637,
+          175.14890001621097,
+          198.658199980855,
+          493.49640001310036,
+          689.0409000043292,
+          226.70830000424758,
+          284.81209999881685,
+          424.18300002464093,
+          254.79800000903197,
+          269.3358999968041,
+          262.55610000225715
+        ]
+      },
+      "graph": {
+        "n": 30,
+        "median": 195.85560000268742,
+        "p95": 311.5315000177361,
+        "samples": [
+          192.98290001461282,
+          199.01010001194663,
+          167.84339997684583,
+          161.59539998625405,
+          171.6483999916818,
+          172.16950000147335,
+          245.72039998020045,
+          175.7111999904737,
+          204.5360000047367,
+          185.45799999265,
+          160.45809999923222,
+          173.74160001054406,
+          175.29620000277646,
+          165.979299985338,
+          170.72039999766275,
+          239.7073000029195,
+          218.03519999957643,
+          161.91719999187626,
+          190.9596000041347,
+          191.59030000446364,
+          198.72829999076203,
+          295.9930000070017,
+          311.5315000177361,
+          218.355299992254,
+          244.52419998124242,
+          291.90640000160784,
+          203.78930002334528,
+          434.504900011234,
+          207.3748999973759,
+          209.35479999752715
+        ]
+      }
+    },
+    "bytes": {
+      "fts": 114688,
+      "chroma": 598180,
+      "total": 712868
+    },
+    "fixture": {
+      "files": {
+        "markdown": 1,
+        "python": 8
+      },
+      "nodes": {
+        "module": 8,
+        "function": 9,
+        "class": 1,
+        "method": 1,
+        "file": 8
+      },
+      "edges": {
+        "CONTAINS": 19,
+        "IMPORTS": 11,
+        "CALLS": 44
+      },
+      "resolved_edges": {
+        "CONTAINS": 19,
+        "IMPORTS": 4,
+        "CALLS": 10
+      },
+      "edge_resolution": {
+        "resolved": 33,
+        "unresolved": 41
+      },
+      "parse_failures": 0,
+      "diagnostics": [],
+      "chunks": 25
+    }
+  },
+  "live_ask": {
+    "provider": "nim",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "output_limit": 3072,
+    "all_request_ms": {
+      "n": 10,
+      "median": 3436.268600009498,
+      "p95": 32540.465400001267,
+      "samples": [
+        2652.720199985197,
+        2234.755599987693,
+        2144.819099979941,
+        4202.729400014505,
+        3581.9107000133954,
+        32540.465400001267,
+        5057.721799996216,
+        4363.473400007933,
+        2955.368199996883,
+        3290.626500005601
+      ]
+    },
+    "completed_request_ms": {
+      "n": 9,
+      "median": 3290.626500005601,
+      "p95": 5057.721799996216,
+      "samples": [
+        2652.720199985197,
+        2234.755599987693,
+        2144.819099979941,
+        4202.729400014505,
+        3581.9107000133954,
+        5057.721799996216,
+        4363.473400007933,
+        2955.368199996883,
+        3290.626500005601
+      ]
+    },
+    "rows": [
+      {
+        "id": "h1",
+        "ms": 2652.720199985197,
+        "status": "answered",
+        "chunks_prepared": 6,
+        "truncated": true
+      },
+      {
+        "id": "h2",
+        "ms": 2234.755599987693,
+        "status": "answered",
+        "chunks_prepared": 6,
+        "truncated": true
+      },
+      {
+        "id": "h3",
+        "ms": 2144.819099979941,
+        "status": "answered",
+        "chunks_prepared": 2,
+        "truncated": true
+      },
+      {
+        "id": "h4",
+        "ms": 4202.729400014505,
+        "status": "answered",
+        "chunks_prepared": 6,
+        "truncated": true
+      },
+      {
+        "id": "h5",
+        "ms": 3581.9107000133954,
+        "status": "answered",
+        "chunks_prepared": 5,
+        "truncated": true
+      },
+      {
+        "id": "h6",
+        "ms": 32540.465400001267,
+        "status": "generation_unavailable",
+        "chunks_prepared": 2,
+        "truncated": true
+      },
+      {
+        "id": "h7",
+        "ms": 5057.721799996216,
+        "status": "answered",
+        "chunks_prepared": 8,
+        "truncated": true
+      },
+      {
+        "id": "h8",
+        "ms": 4363.473400007933,
+        "status": "insufficient_evidence",
+        "chunks_prepared": 6,
+        "truncated": true
+      },
+      {
+        "id": "h9",
+        "ms": 2955.368199996883,
+        "status": "insufficient_evidence",
+        "chunks_prepared": 6,
+        "truncated": true
+      },
+      {
+        "id": "h10",
+        "ms": 3290.626500005601,
+        "status": "insufficient_evidence",
+        "chunks_prepared": 5,
+        "truncated": true
+      }
+    ]
+  },
+  "live_transport": {
+    "http_attempts": 11,
+    "http_responses": 11,
+    "mean_evidence_chunks_per_response": 4.909090909090909,
+    "mean_evidence_bytes_per_response": 2809.818181818182,
+    "per_case": [
+      {
+        "id": "h1",
+        "status": "answered",
+        "attempts": [
+          {
+            "chunk_count": 6,
+            "evidence_utf8_bytes": 1988,
+            "response_received": true,
+            "status_code": 200
+          }
+        ],
+        "truncated": true
+      },
+      {
+        "id": "h2",
+        "status": "answered",
+        "attempts": [
+          {
+            "chunk_count": 6,
+            "evidence_utf8_bytes": 1790,
+            "response_received": true,
+            "status_code": 200
+          }
+        ],
+        "truncated": true
+      },
+      {
+        "id": "h3",
+        "status": "answered",
+        "attempts": [
+          {
+            "chunk_count": 2,
+            "evidence_utf8_bytes": 3969,
+            "response_received": true,
+            "status_code": 200
+          }
+        ],
+        "truncated": true
+      },
+      {
+        "id": "h4",
+        "status": "answered",
+        "attempts": [
+          {
+            "chunk_count": 6,
+            "evidence_utf8_bytes": 3378,
+            "response_received": true,
+            "status_code": 200
+          }
+        ],
+        "truncated": true
+      },
+      {
+        "id": "h5",
+        "status": "answered",
+        "attempts": [
+          {
+            "chunk_count": 5,
+            "evidence_utf8_bytes": 1769,
+            "response_received": true,
+            "status_code": 200
+          }
+        ],
+        "truncated": true
+      },
+      {
+        "id": "h6",
+        "status": "generation_unavailable",
+        "attempts": [
+          {
+            "chunk_count": 2,
+            "evidence_utf8_bytes": 3987,
+            "response_received": true,
+            "status_code": 200
+          },
+          {
+            "chunk_count": 2,
+            "evidence_utf8_bytes": 3987,
+            "response_received": true,
+            "status_code": 200
+          }
+        ],
+        "truncated": true
+      },
+      {
+        "id": "h7",
+        "status": "answered",
+        "attempts": [
+          {
+            "chunk_count": 8,
+            "evidence_utf8_bytes": 1377,
+            "response_received": true,
+            "status_code": 200
+          }
+        ],
+        "truncated": true
+      },
+      {
+        "id": "h8",
+        "status": "insufficient_evidence",
+        "attempts": [
+          {
+            "chunk_count": 6,
+            "evidence_utf8_bytes": 3606,
+            "response_received": true,
+            "status_code": 200
+          }
+        ],
+        "truncated": true
+      },
+      {
+        "id": "h9",
+        "status": "insufficient_evidence",
+        "attempts": [
+          {
+            "chunk_count": 6,
+            "evidence_utf8_bytes": 2659,
+            "response_received": true,
+            "status_code": 200
+          }
+        ],
+        "truncated": true
+      },
+      {
+        "id": "h10",
+        "status": "insufficient_evidence",
+        "attempts": [
+          {
+            "chunk_count": 5,
+            "evidence_utf8_bytes": 2398,
+            "response_received": true,
+            "status_code": 200
+          }
+        ],
+        "truncated": true
+      }
+    ]
+  },
+  "security_probes": {
+    "target_execution_sentinel_absent": true,
+    "path_escape_http": 404,
+    "symlink": "PASS",
+    "disallowed_urls": {
+      "https://example.com/owner/repo": "invalid_argument",
+      "http://github.com/owner/repo": "invalid_argument",
+      "https://github.com.evil.example/owner/repo": "invalid_argument"
+    },
+    "shell_free_git": true,
+    "snapshot_isolation_modes": [
+      "keyword",
+      "vector",
+      "graph"
+    ],
+    "secret_files_and_marker_excluded": true,
+    "offline_report_saved": true,
+    "opt_in_required": true,
+    "outage_fallback_activations": 1,
+    "outage_attempts": 2,
+    "stale_citations_rejected": 1,
+    "impact_report_unresolved": {
+      "unresolved_base_edges": 3,
+      "unresolved_current_edges": 3
+    },
+    "parity": {
+      "snapshot": "snap_5e06d51c1bab46fd",
+      "query": "compute",
+      "mode": "keyword",
+      "k": 5,
+      "ids": [
+        "chunk_8a12d009ab916cdb",
+        "chunk_6ac5ef41d1e0ee4b",
+        "chunk_3e3802fde854a057"
+      ],
+      "scores": [
+        -1.3364485981308413e-06,
+        -1.2327586206896552e-06,
+        -9.181380417335472e-07
+      ],
+      "provenance_equal": true
+    },
+    "read_only_mcp_tools": {
+      "search_code": true,
+      "impact_of_change": true,
+      "get_change_report": true
+    }
+  },
+  "resume_numbers": [
+    "69 pytest tests passed (1 intentional fixture skip, 0 failures).",
+    "12/12 frozen safety fixtures passed, with 0 false positives and 0 false negatives across labelled assertions.",
+    "15/15 citations matched supplied snapshot evidence in the frozen run.",
+    "Graph achieved 0.893 MRR@5 versus 0.536 for Hybrid on seven answerable questions.",
+    "Graph recovered all labelled spans for 5/7 answerable questions versus 2/7 for Hybrid at the same k=5."
+  ],
+  "unsupported_claims": [
+    "General superiority over Codex, Claude Code, vector search, or static type checkers.",
+    "General scalability, a production latency SLA, or latency on larger or private repositories.",
+    "Comprehensive Python safety or test coverage guarantees. Scope is pinned fixtures and supported static patterns.",
+    "Citation validity as proof of semantic support. Exact token consumption, rejected-citation totals from the eval, and comprehensive secret/log protection are unmeasured.",
+    "Full v0.1 evaluation minimums. The recorded result is the smaller reduced-MVP benchmark.",
+    "A broad provider reliability claim or provider failover. The outage case here is a controlled simulated connection failure.",
+    "A clean strict backend typecheck. The GitHub job allows mypy errors."
+  ]
+}

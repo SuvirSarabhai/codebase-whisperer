@@ -1,7 +1,12 @@
 """Local FastAPI adapter for the shared services."""
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
 
 from whisperer.contracts import (
     AnalyzeChangesRequest,
@@ -13,17 +18,28 @@ from whisperer.contracts import (
     ErrorCode,
     RegisterRepoRequest,
     RegisterRepoResponse,
+    RetrievalMode,
     SearchCodeRequest,
     SearchCodeResponse,
+    SnapshotId,
     WhispererError,
 )
+from whisperer.git_lifecycle import (
+    GitWatchAction,
+    get_watch,
+    poll_watches,
+    unread_count,
+    update_watch,
+)
+from whisperer.public_workspace import dispatch, enabled, expensive_operation
 from whisperer.qa import GenerationSettings
-from whisperer.repo import get_registered_repo, register_repo
+from whisperer.repo import get_registered_repo, guest_root, register_repo
 from whisperer.service import (
     MAX_EVIDENCE_IDS,
     DisplayLabel,
     analyze_snapshots,
     ask_snapshot,
+    fetch_latest_and_compare,
     index_snapshot,
     indexing_status,
     load_report,
@@ -40,18 +56,75 @@ from whisperer.service import (
     workspace_catalog,
 )
 
-app = FastAPI(title="Codebase Whisperer API", version="0.0.1")
+
+async def _watch_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(poll_watches)
+        except (OSError, ValueError):
+            logging.getLogger(__name__).exception("Git Lifecycle check failed")
+        await asyncio.sleep(5)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if enabled():
+        yield
+        return
+    task = asyncio.create_task(_watch_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="Codebase Whisperer API", version="0.0.1", lifespan=lifespan)
+app.middleware("http")(dispatch)
 MAX_EVIDENCE_QUERY_LENGTH = MAX_EVIDENCE_IDS * (len("chunk_") + 16 + 1) - 1
 
 
 @app.get("/workspace")
 def api_workspace() -> dict:
-    return workspace_catalog()
+    catalog = workspace_catalog()
+    if guest_root.get():
+        catalog.update(public=True, root="", python="")
+    return catalog
 
 
 @app.get("/indexing")
 def api_indexing() -> dict:
     return indexing_status()
+
+
+@app.get("/git-lifecycle")
+def api_git_activity() -> dict:
+    return {"unread": unread_count()}
+
+
+@app.get("/repos/{repo_id}/git-lifecycle")
+def api_git_watch(repo_id: str) -> dict:
+    return get_watch(repo_id).model_dump(exclude={"refs"})
+
+
+@app.post("/repos/{repo_id}/git-lifecycle")
+def api_update_git_watch(repo_id: str, action: GitWatchAction) -> dict:
+    return update_watch(repo_id, action).model_dump(exclude={"refs"})
+
+
+class FetchCompareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    baseline_snapshot_id: SnapshotId
+    build_vectors: bool = False
+
+
+@app.post("/repos/{repo_id}/fetch-compare")
+def api_fetch_compare(repo_id: str, request: FetchCompareRequest) -> dict:
+    with expensive_operation("compare"):
+        return fetch_latest_and_compare(
+            repo_id, request.baseline_snapshot_id, request.build_vectors and not guest_root.get(),
+        )
 
 
 @app.get("/settings")
@@ -94,7 +167,8 @@ async def handle_whisperer_error(request: Request, exc: WhispererError) -> JSONR
 
 @app.post("/repos", response_model=RegisterRepoResponse, status_code=201)
 def api_register_repo(request: RegisterRepoRequest) -> RegisterRepoResponse:
-    return register_repo(request)
+    with expensive_operation("registration"):
+        return register_repo(request)
 
 
 @app.get("/repos/{repo_id}")
@@ -113,10 +187,13 @@ def api_remove_repo(repo_id: str) -> dict:
 def api_build_snapshot(repo_id: str, request: BuildSnapshotRequest) -> BuildSnapshotResponse:
     if request.repo_id != repo_id:
         raise WhispererError(ErrorCode.INVALID_ARGUMENT, "Repository ID mismatch")
-    indexed = index_snapshot(request)
+    if guest_root.get():
+        request = request.model_copy(update={"build_vectors": False})
+    with expensive_operation("index"):
+        indexed = index_snapshot(request)
     return BuildSnapshotResponse(
         snapshot_id=indexed.snapshot.snapshot_id,
-        manifest=indexed.manifest,
+        manifest=[] if guest_root.get() else indexed.manifest,
         diagnostics=[
             *indexed.snapshot.diagnostics,
             *([indexed.vector_diagnostic] if indexed.vector_diagnostic else []),
@@ -145,6 +222,10 @@ def api_snapshot_evidence(
 
 @app.post("/search", response_model=SearchCodeResponse)
 def api_search_code(request: SearchCodeRequest) -> SearchCodeResponse:
+    if guest_root.get():
+        request = request.model_copy(update={
+            "mode": RetrievalMode.KEYWORD, "k": min(request.k, 20),
+        })
     return search_snapshot(request)
 
 

@@ -1,0 +1,12 @@
+**
+!backend/
+!backend/**
+!frontend/
+!frontend/**
+!scripts/
+!scripts/start-public.sh
+backend/**/__pycache__/
+backend/**/*.egg-info/
+frontend/.next/
+frontend/node_modules/
+**/.env*

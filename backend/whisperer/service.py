@@ -7,7 +7,7 @@ import sqlite3
 import sys
 from contextlib import closing, contextmanager
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
 
 import networkx as nx
@@ -54,8 +54,8 @@ INDEX_BUSY = "A repository is being indexed. Wait for it to finish, then try aga
 
 @contextmanager
 def _workspace_write_lock():
-    repo.MANAGED_ROOT.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(repo.MANAGED_ROOT / "index-lock.db", timeout=0.05)) as lock:
+    repo.managed_root().mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(repo.managed_root() / "index-lock.db", timeout=0.05)) as lock:
         try:
             lock.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
@@ -66,7 +66,8 @@ def _workspace_write_lock():
 
 
 def indexing_status() -> dict:
-    active = _indexing_repo
+    guest = repo.guest_root.get()
+    active = None if guest else _indexing_repo
     if active:
         return {"busy": True, "repo_id": active}
     try:
@@ -75,7 +76,7 @@ def indexing_status() -> dict:
     except WhispererError as exc:
         if exc.code != ErrorCode.CONFLICT:
             raise
-        return {"busy": True, "repo_id": _indexing_repo}
+        return {"busy": True, "repo_id": None if guest else _indexing_repo}
 
 
 def remove_repository(repo_id: str) -> None:
@@ -106,7 +107,7 @@ class IndexedSnapshot(BaseModel):
 def _record_path(kind: str, identifier: str) -> Path:
     if not re.fullmatch(rf"{kind}_[a-f0-9]{{16}}", identifier):
         raise WhispererError(ErrorCode.INVALID_ARGUMENT, f"Invalid {kind} ID")
-    return repo.MANAGED_ROOT / "index" / identifier / "record.json"
+    return repo.managed_root() / "index" / identifier / "record.json"
 
 
 def _write_record(path: Path, record: BaseModel) -> None:
@@ -146,7 +147,7 @@ class DisplayLabel(BaseModel):
 
 
 def read_settings() -> qa.GenerationSettings | None:
-    path = repo.MANAGED_ROOT / "generation-settings.json"
+    path = repo.managed_root() / "generation-settings.json"
     try:
         return qa.GenerationSettings.model_validate_json(path.read_bytes())
     except FileNotFoundError:
@@ -172,7 +173,7 @@ def settings_summary() -> dict:
 
 
 def save_settings(value: qa.GenerationSettings) -> dict:
-    _write_record(repo.MANAGED_ROOT / "generation-settings.json", value)
+    _write_record(repo.managed_root() / "generation-settings.json", value)
     return settings_summary()
 
 
@@ -211,7 +212,7 @@ def workspace_catalog() -> dict:
     snapshots = []
     reports = []
     unreadable = 0
-    for path in sorted((repo.MANAGED_ROOT / "registered").glob("repo_*.json")):
+    for path in sorted((repo.managed_root() / "registered").glob("repo_*.json")):
         try:
             registered = Repository.model_validate_json(path.read_bytes())
             location = path.with_suffix(".path").read_text(encoding="utf-8")
@@ -223,7 +224,7 @@ def workspace_catalog() -> dict:
             )
         except (OSError, ValueError):
             unreadable += 1
-    for path in (repo.MANAGED_ROOT / "index").glob("*/record.json"):
+    for path in (repo.managed_root() / "index").glob("*/record.json"):
         try:
             record = json.loads(path.read_bytes())
             if path.parent.name.startswith("snap_"):
@@ -304,11 +305,14 @@ def snapshot_evidence(snapshot_id: str, chunk_ids: list[str]) -> dict:
 def index_snapshot(request: BuildSnapshotRequest) -> IndexedSnapshot:
     global _indexing_repo
     with _workspace_write_lock():
-        _indexing_repo = request.repo_id
+        guest = repo.guest_root.get()
+        if not guest:
+            _indexing_repo = request.repo_id
         try:
             return _build_index(request)
         finally:
-            _indexing_repo = None
+            if not guest:
+                _indexing_repo = None
 
 
 def _build_index(request: BuildSnapshotRequest) -> IndexedSnapshot:
@@ -316,6 +320,12 @@ def _build_index(request: BuildSnapshotRequest) -> IndexedSnapshot:
     # Public repositories are captured directly from their managed Git object store.
     mode = request.mode if registered.source_kind.value == "local" else SnapshotMode.BASE
     ref = request.base_sha or registered.default_ref
+    return _capture_index(request, root, ref, mode)
+
+
+def _capture_index(
+    request: BuildSnapshotRequest, root: Path, ref: str, mode: SnapshotMode,
+) -> IndexedSnapshot:
     ref_label = repo.describe_ref(root, ref)
     snapshot, manifest, diagnostics = repo.capture_snapshot(
         root,
@@ -358,6 +368,53 @@ def _build_index(request: BuildSnapshotRequest) -> IndexedSnapshot:
     )
     _write_record(path, indexed)
     return indexed
+
+
+def fetch_latest_and_compare(repo_id: str, baseline_id: str, build_vectors: bool = False) -> dict:
+    global _indexing_repo
+    with _workspace_write_lock():
+        registered, _ = repo.get_registered_repo(repo_id)
+        if registered.source_kind.value != "github":
+            raise WhispererError(ErrorCode.INVALID_ARGUMENT, "Select a GitHub repository.")
+        baseline = load_snapshot(baseline_id)
+        snapshot = baseline.snapshot
+        if snapshot.repo_id != repo_id or snapshot.mode != SnapshotMode.BASE:
+            raise WhispererError(
+                ErrorCode.INVALID_ARGUMENT, "Select a committed snapshot from this repository."
+            )
+        guest = repo.guest_root.get()
+        if not guest:
+            _indexing_repo = repo_id
+        try:
+            # Fetch the registered ref into an isolated, quota-limited Git object store.
+            with TemporaryDirectory(dir=repo.managed_root(), prefix="refresh-") as directory:
+                checkout = Path(directory) / "latest"
+                try:
+                    repo.clone_registered_github(registered, checkout)
+                except WhispererError as exc:
+                    raise WhispererError(
+                        exc.code, "Could not fetch the registered GitHub ref. " + exc.message,
+                    ) from exc
+                revision = repo.resolve_commit(checkout, "HEAD")
+                if revision == snapshot.base_sha:
+                    return {
+                        "status": "unchanged",
+                        "current_snapshot_id": baseline_id,
+                        "report_id": None,
+                    }
+                latest = _capture_index(
+                    BuildSnapshotRequest(repo_id=repo_id, build_vectors=build_vectors),
+                    checkout, registered.default_ref, SnapshotMode.BASE,
+                )
+            report = _save_analysis(repo_id, baseline, latest)
+            return {
+                "status": "compared",
+                "current_snapshot_id": latest.snapshot.snapshot_id,
+                "report_id": report.report_id,
+            }
+        finally:
+            if not guest:
+                _indexing_repo = None
 
 
 def search_snapshot(request: SearchCodeRequest) -> SearchCodeResponse:
@@ -422,8 +479,14 @@ def analyze_snapshots(request: AnalyzeChangesRequest) -> ChangeReport:
         raise WhispererError(
             ErrorCode.INVALID_ARGUMENT, "Snapshots refer to different base commits"
         )
+    return _save_analysis(request.repo_id, baseline, current)
+
+
+def _save_analysis(
+    repo_id: str, baseline: IndexedSnapshot, current: IndexedSnapshot,
+) -> ChangeReport:
     report = analyze_changes(
-        request.repo_id,
+        repo_id,
         baseline.snapshot,
         current.snapshot,
         baseline.nodes,

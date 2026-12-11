@@ -21,6 +21,8 @@ export function Analyse() {
   const [filter, setFilter] = useState("all");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const remote = state.repo?.source_kind === "github";
   const baselines = state.snapshots.filter((snapshot) => snapshot.mode === "base" && snapshot.status === "ready");
   const worktrees = state.snapshots.filter((snapshot) => snapshot.mode === "worktree" && snapshot.status === "ready");
   const sameRepo = selection.repo === id;
@@ -56,8 +58,24 @@ export function Analyse() {
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(""); }
   }
+  async function fetchAndCompare() {
+    if (!id || !baseline) return;
+    setBusy("Fetching and comparing commits…"); setError(""); setNotice("");
+    try {
+      const compared = await state.runIndexing(id, () =>
+        post<{ report_id: string | null; current_snapshot_id: string }>("/repos/" + id + "/fetch-compare", {
+          baseline_snapshot_id: baseline.snapshot_id,
+        }));
+      if (compared.report_id) {
+        await run(compared.report_id);
+      } else {
+        setNotice("The GitHub ref still points to the selected baseline commit.");
+      }
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(""); }
+  }
   async function run(reportId?: string) {
-    setBusy(reportId ? "Loading report…" : "Analysing changes…"); setError("");
+    setBusy(reportId ? "Loading report…" : "Analysing changes…"); setError(""); setNotice("");
     try {
       const idToRead = reportId ?? (await post<{ report_id: string }>("/analyze", {
         repo_id: id, base_snapshot_id: baseline?.snapshot_id, current_snapshot_id: current?.snapshot_id,
@@ -72,7 +90,7 @@ export function Analyse() {
   function previews(item: Finding) {
     const groups: { label: string; snapshot: string; source: ReportRef[] }[] = [
       { label: "Baseline", snapshot: report!.base_snapshot_id, source: item.base_evidence },
-      { label: "Working tree", snapshot: report!.current_snapshot_id, source: item.current_evidence },
+      { label: remote ? "Fetched commit" : "Working tree", snapshot: report!.current_snapshot_id, source: item.current_evidence },
     ];
     return groups.map((group) => <div key={group.label} className="stack"><h3>{group.label}</h3>
       {group.source.length ? group.source.slice(0, 5).map((ref, i) => ref.path && ref.span &&
@@ -80,10 +98,11 @@ export function Analyse() {
           path: ref.path, start_line: ref.span[0], end_line: ref.span[1],
         }} />) : <p className="muted">No captured source reference.</p>}</div>);
   }
-  const changedSelection = report && (report.base_snapshot_id !== baseline?.snapshot_id || report.current_snapshot_id !== current?.snapshot_id);
+  const changedSelection = report && (report.base_snapshot_id !== baseline?.snapshot_id ||
+    (!remote && report.current_snapshot_id !== current?.snapshot_id));
 
   return <>
-    <PageHeading title="Analyse changes" description="Compare a baseline with the working tree to identify supported findings and potential impact." />
+    <PageHeading title="Analyse changes" description="Compare a baseline with your working tree or the latest commit on GitHub." />
     <Panel className="analysis-controls"><div className="panel-body">
       <div className="analysis-form"><WorkspacePicker snapshot={false} />
         <Select label="Baseline snapshot" value={baseline?.snapshot_id ?? ""} onChange={(e) =>
@@ -91,28 +110,33 @@ export function Analyse() {
           {!baselines.length && <option value="">No baseline snapshots</option>}
           {baselines.map((snapshot) => <option key={snapshot.snapshot_id} value={snapshot.snapshot_id}>{snapshotLabel(snapshot)} · {dateLabel(snapshot.created_at)}</option>)}
         </Select>
-        <Select label="Current snapshot" value={current?.snapshot_id ?? ""} onChange={(e) =>
+        {remote ? <div className="field"><span>Compare against</span>
+          <strong>{state.repo?.default_ref === "HEAD" ? "GitHub default branch" : state.repo?.default_ref}</strong>
+        </div> : <Select label="Current snapshot" value={current?.snapshot_id ?? ""} onChange={(e) =>
           setSelection({ repo: id, base: baseline?.snapshot_id, current: e.target.value })}>
           {!worktrees.length && <option value="">No working-tree snapshots</option>}
           {worktrees.map((snapshot) => <option key={snapshot.snapshot_id} value={snapshot.snapshot_id}>{snapshotLabel(snapshot)} · {dateLabel(snapshot.created_at)}</option>)}
-        </Select>
-        <button className="button primary" disabled={!!busy || !id || !baseline || !current || mismatch}
-          onClick={() => void run()}><Play size={16} />Run analysis</button>
+        </Select>}
+        {remote ? <button className="button primary" disabled={!!busy || !baseline || !!state.indexingMessage || !!state.error}
+          onClick={() => void fetchAndCompare()}><Play size={16} />Fetch latest and compare</button>
+          : <button className="button primary" disabled={!!busy || !id || !baseline || !current || mismatch}
+            onClick={() => void run()}><Play size={16} />Run analysis</button>}
       </div>
       <div className="analysis-actions">
-        <button className="button secondary" disabled={!!busy || !state.repo?.available || state.repo.source_kind !== "local" ||
+        {!remote && <button className="button secondary" disabled={!!busy || !state.repo?.available ||
           !!state.indexingMessage || !!state.error} onClick={() => void capture()}>
-          <GitFork size={16} />Capture baseline + worktree</button>
+          <GitFork size={16} />Capture baseline + worktree</button>}
         {saved.length > 0 && <Select label="Saved report" value={report?.report_id ?? ""} onChange={(e) => { if (e.target.value) void run(e.target.value); }} disabled={!!busy}>
           <option value="">Open a saved report…</option>
           {saved.map((item) => <option key={item.report_id} value={item.report_id}>{reportLabel(item)}</option>)}
         </Select>}
       </div>
       {state.indexingMessage && <Message tone="note">{state.indexingMessage}</Message>}
-      {!busy && state.repo?.source_kind === "github" && <Message tone="note">Open a saved report or select a local checkout to capture a working tree.</Message>}
+      {remote && !baseline && <Message tone="note">Index this repository in Repositories to create a baseline snapshot.</Message>}
       {!busy && state.repo?.source_kind === "local" && !state.repo.available && <Message tone="note">
         The local checkout is unavailable. Restore the folder to capture new snapshots.</Message>}
-      {mismatch && <Message tone="note">Choose snapshots with the same base commit, or capture a fresh pair.</Message>}
+      {!remote && mismatch && <Message tone="note">Choose snapshots with the same base commit, or capture a fresh pair.</Message>}
+      {notice && <Message tone="note">{notice}</Message>}
       {busy && <div className="loading compact" role="status">{busy}</div>}
       {error && <Message>{error}</Message>}
     </div></Panel>

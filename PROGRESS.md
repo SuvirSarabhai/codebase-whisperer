@@ -1,5 +1,41 @@
 # Progress
 
+## Public guest workspaces
+
+- Public mode isolates browser sessions in separate temporary storage roots.
+  It supports public GitHub registration, keyword search and commit
+  comparison with bounded indexing. Local workspace behavior remains available.
+- Added a container configuration for a separate public instance. Docker is
+  unavailable on the Windows development machine. A public host is pending.
+- Six focused tests passed. A frontend-to-backend smoke test indexed the
+  public demo repo, confirmed another guest received 404, rejected a foreign
+  origin and an oversized request, and returned unchanged for the same commit.
+  The full suite passed with 73 tests and one skip. Ruff, frontend lint, and
+  the production build passed.
+
+## Private deployment through Tailscale Serve
+
+- The frontend proxy accepts an explicitly configured HTTPS origin for
+  deployments behind Serve. In a production-build smoke test, an invalid
+  request from the configured origin reached FastAPI and returned 422.
+  The same request from an unrelated origin returned 403.
+- Both existing local services responded successfully. Live Serve
+  verification requires Tailscale to be installed and signed in.
+
+## GitHub comparison and Git Lifecycle
+
+- Analyse Changes can fetch the registered GitHub ref and compare it against
+  a selected committed snapshot under the same repository ID. Matching SHAs
+  produce an unchanged result without creating a report.
+- The optional Git Lifecycle monitor records observed branch and tag
+  additions, updates, and deletions with an unread count. It checks about
+  once a minute while FastAPI is running and keeps the last 100 entries.
+- Two controlled Git integration tests passed. They covered a changed commit
+  with paired source evidence, unchanged and foreign baselines, ref changes,
+  unread counts, and recovery after a failed remote check.
+- The full backend suite passed with 71 tests and one skip. Ruff, frontend
+  lint, and the production build passed.
+
 ## Repository actions and indexing feedback
 
 - Repository actions sit beside the name. Repositories and Analyse Changes
