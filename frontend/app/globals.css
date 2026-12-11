@@ -154,6 +154,13 @@
 }
 
 @layer layout {
+  .auth-layout { height: 100dvh; display: grid; place-items: safe center; overflow: auto; padding: 24px; }
+  .auth-panel { width: min(100%, 420px); padding: clamp(20px, 5vw, 32px); display: grid; gap: 20px; }
+  .auth-panel h1 { font-size: 1.6rem; }
+  .auth-brand { width: max-content; }
+  .auth-error { color: var(--text); border-left: 2px solid var(--danger); padding-left: 10px; }
+  .sign-out { white-space: nowrap; }
+
   .topbar { height: var(--top); position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 17px; padding: 0 22px; border-bottom: 1px solid var(--line); background: #0e141e; }
   .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 650; font-size: 1.04rem; letter-spacing: -.025em; white-space: nowrap; }
   .brand b { color: #d8c2fb; font-weight: inherit; }

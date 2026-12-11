@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { WorkspaceShell } from "@/components/workspace";
+import { AuthGate } from "@/components/auth";
 
 export const metadata: Metadata = {
   title: "Codebase Whisperer",
@@ -9,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><WorkspaceShell>{children}</WorkspaceShell></body></html>;
+  return <html lang="en"><body><AuthGate>{children}</AuthGate></body></html>;
 }

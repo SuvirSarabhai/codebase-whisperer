@@ -14,7 +14,18 @@ In a second terminal:
     pnpm install --frozen-lockfile
     pnpm dev
 
-Open http://127.0.0.1:3000. FastAPI should be started from the repository root
+Open http://127.0.0.1:3000 and sign up once to create the workspace owner.
+After setup, sign in with that email and password. Use **Sign out** in the
+top bar to end your browser session. The web app stores password hashes and
+revocable seven-day sessions in `.whisperer/web-auth/auth.sqlite`.
+
+For a private HTTPS reverse proxy, finish sign-up at the loopback URL first.
+Then set `WHISPERER_PUBLIC_ORIGIN` to the exact external origin in the frontend
+environment and restart Next.js. Sign-up is disabled with a public origin configured.
+Keep FastAPI bound to loopback. The web session protects the Next.js proxy;
+direct local API calls, CLI and MCP continue to use the trusted local backend.
+
+FastAPI should be started from the repository root
 so it sees the workspace's existing .whisperer directory. The Next.js server
 proxies the supported routes on the local API. Set WHISPERER_API_URL in the
 frontend environment if FastAPI uses a different local port.

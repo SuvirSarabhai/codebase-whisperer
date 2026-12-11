@@ -47,6 +47,8 @@ jobs:
         run: pnpm typecheck
       - name: Build
         run: pnpm build
+      - name: Web authentication smoke test
+        run: node --test tests/auth.test.mjs
 
   windows-smoke:
     name: Windows Smoke Test

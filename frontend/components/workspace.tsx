@@ -3,14 +3,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Activity, BarChart3, Database, GitBranch, GitFork, Github, House, Menu, MessageSquare, Plug, Settings, X } from "lucide-react";
+import { Activity, BarChart3, Database, GitFork, Github, House, LogOut, Menu, MessageSquare, Plug, Settings, X } from "lucide-react";
 import { api, repoName, snapshotLabel, type Catalog, type Repository, type Snapshot } from "@/lib/api";
 import { Badge, CopyButton, Message, Select } from "./ui";
 
 const links = [
   ["/", "Home", House], ["/understand", "Understand", MessageSquare],
   ["/repositories", "Repositories", Database], ["/analyse", "Analyse Changes", GitFork],
-  ["/git-lifecycle", "Git Lifecycle", GitBranch],
   ["/mcp", "MCP Integration", Plug], ["/evaluation", "Evaluation", BarChart3],
   ["/settings", "Settings", Settings],
 ] as const;
@@ -29,7 +28,9 @@ interface Workspace {
 const WorkspaceContext = createContext<Workspace | null>(null);
 export function useWorkspace() { return useContext(WorkspaceContext)!; }
 
-export function WorkspaceShell({ children }: { children: React.ReactNode }) {
+export function WorkspaceShell({ children, onSignOut, signingOut, authMessage }: {
+  children: React.ReactNode; onSignOut: () => void; signingOut: boolean; authMessage: string;
+}) {
   const route = usePathname();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [repoId, setRepoId] = useState("");
@@ -39,7 +40,6 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const [indexes, setIndexes] = useState<Workspace["indexes"]>({});
   const pendingIndex = useRef<string | null>(null);
   const [activeBuild, setActiveBuild] = useState<{ busy: boolean; repo_id: string | null }>();
-  const [gitUnread, setGitUnread] = useState(0);
 
   const reload = useCallback(async () => {
     try {
@@ -51,19 +51,6 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     } catch (error) { setError((error as Error).message); }
   }, []);
   useEffect(() => { queueMicrotask(() => { void reload(); }); }, [reload]);
-
-  useEffect(() => {
-    if (!catalog || catalog.public) return;
-    const controller = new AbortController();
-    function poll() {
-      void api<{ unread: number }>("/git-lifecycle", { signal: controller.signal })
-        .then(({ unread }) => { if (!controller.signal.aborted) setGitUnread(unread); })
-        .catch(() => {});
-    }
-    poll();
-    const timer = window.setInterval(poll, 5000);
-    return () => { controller.abort(); window.clearInterval(timer); };
-  }, [catalog]);
 
   useEffect(() => {
     let stopped = false;
@@ -135,18 +122,19 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       <Link href="/" className="brand" onClick={() => setMobile(false)}><Image src="/mark.svg" width={35} height={35} alt="" priority />
         <span>Codebase <b>Whisperer</b></span></Link>
       <span className="breadcrumb">{links.find(([href]) => href === route)?.[1] ?? "Workspace"}</span>
-      <div className="top-actions"><span className="local-label"><span />{catalog?.public ? "Guest workspace" : "Local workspace"}</span>
+      <div className="top-actions"><span className="local-label"><span />Local workspace</span>
         <a className="button quiet icon-button" href="https://github.com/SuvirSarabhai/codebase-whisperer"
-          target="_blank" rel="noreferrer" title="Project on GitHub" aria-label="Project on GitHub"><Github size={21} /></a></div>
+          target="_blank" rel="noreferrer" title="Project on GitHub" aria-label="Project on GitHub"><Github size={21} /></a>
+        <button className="button secondary sign-out" type="button" disabled={signingOut} onClick={onSignOut}>
+          <LogOut size={16} />{signingOut ? "Signing out…" : "Sign out"}
+        </button></div>
     </header>
     <div className="workspace" data-page={route.slice(1) || "home"}>
       <aside className={"sidebar " + (mobile ? "mobile-open" : "")}>
         <p className="eyebrow nav-caption">Workspace</p>
-        <nav aria-label="Workspace">{links.filter(([href]) => !catalog?.public ||
-          ["/", "/understand", "/repositories", "/analyse"].includes(href)).map(([href, label, Icon]) =>
+        <nav aria-label="Workspace">{links.map(([href, label, Icon]) =>
           <Link key={href} href={href} onClick={() => setMobile(false)} aria-current={route === href ? "page" : undefined}
-            className={route === href ? "active" : ""}><Icon size={19} /><span>{label}</span>
-            {href === "/git-lifecycle" && gitUnread > 0 && <Badge tone="info">{gitUnread}</Badge>}</Link>)}</nav>
+            className={route === href ? "active" : ""}><Icon size={19} /><span>{label}</span></Link>)}</nav>
         <div className="sidebar-context">
           <p className="eyebrow">Active context</p>
           {repo ? <><strong className="context-name"><Database size={16} />{repoName(repo)}</strong>
@@ -163,6 +151,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           {error && <button className="button quiet" onClick={() => void reload()}>Retry</button>}</div>
       </aside>
       <main id="content" className="main"><div className="page-body">
+        {authMessage && <Message>{authMessage}</Message>}
         {error && <Message>{error} <button className="text-button" onClick={() => void reload()}>Retry</button></Message>}
         {children}
       </div></main>
