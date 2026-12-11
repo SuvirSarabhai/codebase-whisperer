@@ -1,5 +1,14 @@
 # Progress
 
+## Local web workspace authentication
+
+- Added one-time owner sign-up, email/password sign-in, and sign-out in the
+  top bar. SQLite stores salted password hashes and revocable session digests.
+  The web proxy requires a session. FastAPI, CLI and MCP retain loopback use.
+- Frontend lint, typecheck, and production build passed. The production-server
+  auth smoke test passed for setup, login, rate limiting, cross-origin rejection,
+  proxy access and cookie revocation. CI runs the smoke test after the build.
+
 ## Repository actions and indexing feedback
 
 - Repository actions sit beside the name. Repositories and Analyse Changes

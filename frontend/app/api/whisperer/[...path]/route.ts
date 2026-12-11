@@ -1,4 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { hasSession, SESSION_COOKIE } from "@/lib/auth-store";
+import { acceptsOrigin } from "@/lib/request-origin";
+
+export const runtime = "nodejs";
 
 const rules = {
   GET: /^(workspace|settings|indexing|repos\/repo_[a-f0-9]{16}|reports\/report_[a-f0-9]{16}|snapshots\/snap_[a-f0-9]{16}(\/(explorer|evidence|source))?)$/,
@@ -11,10 +15,13 @@ async function forward(request: NextRequest, { params }: Context) {
   const path = (await params).path.join("/");
   const method = request.method as keyof typeof rules;
   if (!rules[method]?.test(path)) return NextResponse.json({ message: "Unknown API route" }, { status: 404 });
+  if (!hasSession(request.cookies.get(SESSION_COOKIE)?.value)) {
+    return NextResponse.json({ message: "Sign in to use the workspace." }, {
+      status: 401, headers: { "Cache-Control": "no-store" },
+    });
+  }
   const origin = request.headers.get("origin");
-  if (method !== "GET" && origin && origin !== request.nextUrl.origin
-      && !["localhost", "127.0.0.1"].some((host) =>
-        origin === request.nextUrl.protocol + "//" + host + ":" + request.nextUrl.port)) {
+  if (method !== "GET" && origin && !acceptsOrigin(request, origin)) {
     return NextResponse.json({ message: "Cross-origin request denied" }, { status: 403 });
   }
   if (method === "POST" && !request.headers.get("content-type")?.startsWith("application/json")) {

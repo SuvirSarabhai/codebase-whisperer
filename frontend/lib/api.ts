@@ -67,6 +67,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const response = await fetch("/api/whisperer" + path, { ...options, cache: "no-store" });
   const result = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event("whisperer:session-expired"));
     const detail = result?.message ?? result?.detail;
     throw new Error(typeof detail === "string" ? detail : Array.isArray(detail)
       ? detail.map((item) => item.msg).join(" · ") : "The Whisperer API did not return a result.");

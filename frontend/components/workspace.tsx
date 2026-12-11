@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Activity, BarChart3, Database, GitFork, Github, House, Menu, MessageSquare, Plug, Settings, X } from "lucide-react";
+import { Activity, BarChart3, Database, GitFork, Github, House, LogOut, Menu, MessageSquare, Plug, Settings, X } from "lucide-react";
 import { api, repoName, snapshotLabel, type Catalog, type Repository, type Snapshot } from "@/lib/api";
 import { Badge, CopyButton, Message, Select } from "./ui";
 
@@ -28,7 +28,9 @@ interface Workspace {
 const WorkspaceContext = createContext<Workspace | null>(null);
 export function useWorkspace() { return useContext(WorkspaceContext)!; }
 
-export function WorkspaceShell({ children }: { children: React.ReactNode }) {
+export function WorkspaceShell({ children, onSignOut, signingOut, authMessage }: {
+  children: React.ReactNode; onSignOut: () => void; signingOut: boolean; authMessage: string;
+}) {
   const route = usePathname();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [repoId, setRepoId] = useState("");
@@ -122,7 +124,10 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       <span className="breadcrumb">{links.find(([href]) => href === route)?.[1] ?? "Workspace"}</span>
       <div className="top-actions"><span className="local-label"><span />Local workspace</span>
         <a className="button quiet icon-button" href="https://github.com/SuvirSarabhai/codebase-whisperer"
-          target="_blank" rel="noreferrer" title="Project on GitHub" aria-label="Project on GitHub"><Github size={21} /></a></div>
+          target="_blank" rel="noreferrer" title="Project on GitHub" aria-label="Project on GitHub"><Github size={21} /></a>
+        <button className="button secondary sign-out" type="button" disabled={signingOut} onClick={onSignOut}>
+          <LogOut size={16} />{signingOut ? "Signing out…" : "Sign out"}
+        </button></div>
     </header>
     <div className="workspace" data-page={route.slice(1) || "home"}>
       <aside className={"sidebar " + (mobile ? "mobile-open" : "")}>
@@ -146,6 +151,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           {error && <button className="button quiet" onClick={() => void reload()}>Retry</button>}</div>
       </aside>
       <main id="content" className="main"><div className="page-body">
+        {authMessage && <Message>{authMessage}</Message>}
         {error && <Message>{error} <button className="text-button" onClick={() => void reload()}>Retry</button></Message>}
         {children}
       </div></main>
