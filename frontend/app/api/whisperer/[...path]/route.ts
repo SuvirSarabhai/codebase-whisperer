@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const rules = {
-  GET: /^(workspace|repos\/repo_[a-f0-9]{16}|reports\/report_[a-f0-9]{16}|snapshots\/snap_[a-f0-9]{16}(\/(explorer|evidence|source))?)$/,
-  POST: /^(repos|repos\/repo_[a-f0-9]{16}\/snapshots|search|ask|analyze)$/,
+  GET: /^(workspace|settings|indexing|repos\/repo_[a-f0-9]{16}|reports\/report_[a-f0-9]{16}|snapshots\/snap_[a-f0-9]{16}(\/(explorer|evidence|source))?)$/,
+  POST: /^(settings|repos|repos\/repo_[a-f0-9]{16}\/snapshots|snapshots\/snap_[a-f0-9]{16}\/label|reports\/report_[a-f0-9]{16}\/label|search|ask|analyze)$/,
+  DELETE: /^repos\/repo_[a-f0-9]{16}$/,
 };
 type Context = { params: Promise<{ path: string[] }> };
 
@@ -11,7 +12,7 @@ async function forward(request: NextRequest, { params }: Context) {
   const method = request.method as keyof typeof rules;
   if (!rules[method]?.test(path)) return NextResponse.json({ message: "Unknown API route" }, { status: 404 });
   const origin = request.headers.get("origin");
-  if (method === "POST" && origin && origin !== request.nextUrl.origin
+  if (method !== "GET" && origin && origin !== request.nextUrl.origin
       && !["localhost", "127.0.0.1"].some((host) =>
         origin === request.nextUrl.protocol + "//" + host + ":" + request.nextUrl.port)) {
     return NextResponse.json({ message: "Cross-origin request denied" }, { status: 403 });
@@ -42,3 +43,4 @@ async function forward(request: NextRequest, { params }: Context) {
 
 export const GET = forward;
 export const POST = forward;
+export const DELETE = forward;

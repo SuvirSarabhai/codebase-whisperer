@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BarChart3, CheckCircle2, Download, Play, ShieldCheck, TriangleAlert } from "lucide-react";
-import { api, downloadJson, evidence, modeLabel, modes, post, spanLabel,
+import { api, downloadJson, evidence, modeLabel, modes, post, reportLabel, spanLabel,
   type Answer, type ChangeReport, type Mode, type SearchResult } from "@/lib/api";
 import { Badge, Empty, Message, PageHeading, Panel, Select } from "./ui";
 import { useWorkspace, WorkspacePicker } from "./workspace";
@@ -150,6 +150,7 @@ export function Evaluation() {
         onClick={() => setTab(item)}>{item}</button>)}</div>
     {error && <Message>{error}</Message>}
     {busy && <div className="loading" role="status">{busy}</div>}
+    <div className="evaluation-content">
     {tab === "Retrieval comparison" && <div className="evaluation-grid">
       <div className="split">
         <Chart title="Recall@5" summary="Share of queries with the expected evidence among the top five." rows={rows} measure="recall" />
@@ -192,7 +193,7 @@ export function Evaluation() {
         <Select label="Saved change report" value={reportId} onChange={(e) => setReportId(e.target.value)}>
           <option value="">Choose a report</option>
           {catalog?.reports.filter((report) => report.repo_id === repo?.repo_id).map((report) =>
-            <option key={report.report_id} value={report.report_id}>{report.report_id}</option>)}</Select>
+            <option key={report.report_id} value={report.report_id}>{reportLabel(report)}</option>)}</Select>
         <Select label="Expected finding" value={expectedRule} onChange={(e) => setExpectedRule(e.target.value)}>
           <option value="S01">S01 · removed symbol</option><option value="S02">S02 · broken import</option>
           <option value="S03">S03 · incompatible arguments</option><option value="none">No confirmed findings</option></Select>
@@ -209,5 +210,6 @@ export function Evaluation() {
           <td><code>{item.top}</code></td><td><Badge tone="danger">{item.rank ? item.status?.replaceAll("_", " ") : "Miss"}</Badge></td></tr>)}</tbody></table></div>
         : <Empty title={rows.length ? "No failures in this run" : "No evaluation results"}><p>Missed evidence and unavailable or abstained answers appear here.</p></Empty>}
     </Panel>}
+    </div>
   </>;
 }

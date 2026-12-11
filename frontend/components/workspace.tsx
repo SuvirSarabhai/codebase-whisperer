@@ -2,8 +2,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Activity, BarChart3, Database, GitFork, Github, House, Menu, MessageSquare, Plug, X } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Activity, BarChart3, Database, GitFork, Github, House, Menu, MessageSquare, Plug, Settings, X } from "lucide-react";
 import { api, repoName, snapshotLabel, type Catalog, type Repository, type Snapshot } from "@/lib/api";
 import { Badge, CopyButton, Message, Select } from "./ui";
 
@@ -11,12 +11,18 @@ const links = [
   ["/", "Home", House], ["/understand", "Understand", MessageSquare],
   ["/repositories", "Repositories", Database], ["/analyse", "Analyse Changes", GitFork],
   ["/mcp", "MCP Integration", Plug], ["/evaluation", "Evaluation", BarChart3],
+  ["/settings", "Settings", Settings],
 ] as const;
+
+type IndexState = { status: "building" } | { status: "failed"; message: string };
 
 interface Workspace {
   catalog: Catalog | null; error: string; reload: () => Promise<void>;
   repo: Repository | undefined; snapshot: Snapshot | undefined; snapshots: Snapshot[];
   chooseRepo: (id: string) => void; chooseSnapshot: (id: string) => void;
+  indexes: Partial<Record<string, IndexState>>;
+  indexingMessage: string;
+  runIndexing: <T>(repoId: string, operation: () => Promise<T>) => Promise<T>;
 }
 
 const WorkspaceContext = createContext<Workspace | null>(null);
@@ -29,6 +35,9 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const [snapshotId, setSnapshotId] = useState("");
   const [error, setError] = useState("");
   const [mobile, setMobile] = useState(false);
+  const [indexes, setIndexes] = useState<Workspace["indexes"]>({});
+  const pendingIndex = useRef<string | null>(null);
+  const [activeBuild, setActiveBuild] = useState<{ busy: boolean; repo_id: string | null }>();
 
   const reload = useCallback(async () => {
     try {
@@ -40,6 +49,52 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     } catch (error) { setError((error as Error).message); }
   }, []);
   useEffect(() => { queueMicrotask(() => { void reload(); }); }, [reload]);
+
+  useEffect(() => {
+    let stopped = false;
+    let wasBusy = false;
+    async function poll() {
+      try {
+        const status = await api<{ busy: boolean; repo_id: string | null }>("/indexing");
+        if (stopped) return;
+        setActiveBuild(status);
+        if (wasBusy && !status.busy) void reload();
+        wasBusy = status.busy;
+      } catch { /* The workspace reports connection errors on load and on actions. */ }
+    }
+    void poll();
+    const timer = window.setInterval(() => void poll(), 3000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [reload]);
+
+  const localBuild = Object.keys(indexes).find((id) => indexes[id]?.status === "building");
+  const buildingId = localBuild ?? activeBuild?.repo_id;
+  const buildingRepo = catalog?.repositories.find((item) => item.repo_id === buildingId);
+  const indexingMessage = localBuild || activeBuild?.busy
+    ? (buildingRepo ? `${repoName(buildingRepo)} is being indexed. Wait for it to finish before starting another index.`
+      : "A repository is being indexed. Wait for it to finish before starting another index.") : "";
+  const visibleIndexes: Workspace["indexes"] = activeBuild?.busy && activeBuild.repo_id
+    ? { ...indexes, [activeBuild.repo_id]: { status: "building" } } : indexes;
+
+  async function runIndexing<T>(repoId: string, operation: () => Promise<T>) {
+    if (pendingIndex.current || activeBuild?.busy) throw new Error(indexingMessage);
+    pendingIndex.current = repoId;
+    setIndexes((current) => ({ ...current, [repoId]: { status: "building" } }));
+    try {
+      const result = await operation();
+      await reload();
+      setIndexes((current) => {
+        const next = { ...current };
+        delete next[repoId];
+        return next;
+      });
+      return result;
+    } catch (error) {
+      await reload();
+      setIndexes((current) => ({ ...current, [repoId]: { status: "failed", message: (error as Error).message } }));
+      throw error;
+    } finally { pendingIndex.current = null; }
+  }
 
   const repo = catalog?.repositories.find((item) => item.repo_id === repoId)
     ?? catalog?.repositories.find((item) => item.available && catalog.snapshots.some((s) => s.repo_id === item.repo_id))
@@ -55,7 +110,9 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     setSnapshotId(id); localStorage.setItem("whisperer.snapshot", id);
   }
 
-  return <WorkspaceContext.Provider value={{ catalog, error, reload, repo, snapshot, snapshots, chooseRepo, chooseSnapshot }}>
+  const activeIndex = repo && visibleIndexes[repo.repo_id];
+  return <WorkspaceContext.Provider value={{ catalog, error, reload, repo, snapshot, snapshots, chooseRepo, chooseSnapshot,
+    indexes: visibleIndexes, indexingMessage, runIndexing }}>
     <a className="skip-link" href="#content">Skip to content</a>
     <header className="topbar">
       <button className="button quiet icon-button menu-toggle" aria-label={mobile ? "Close navigation" : "Open navigation"}
@@ -67,7 +124,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <a className="button quiet icon-button" href="https://github.com/SuvirSarabhai/codebase-whisperer"
           target="_blank" rel="noreferrer" title="Project on GitHub" aria-label="Project on GitHub"><Github size={21} /></a></div>
     </header>
-    <div className="workspace">
+    <div className="workspace" data-page={route.slice(1) || "home"}>
       <aside className={"sidebar " + (mobile ? "mobile-open" : "")}>
         <p className="eyebrow nav-caption">Workspace</p>
         <nav aria-label="Workspace">{links.map(([href, label, Icon]) =>
@@ -76,9 +133,11 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <div className="sidebar-context">
           <p className="eyebrow">Active context</p>
           {repo ? <><strong className="context-name"><Database size={16} />{repoName(repo)}</strong>
-            {snapshot ? <><div className="context-snapshot"><code title={snapshot.snapshot_id}>{snapshot.snapshot_id}</code>
+            {snapshot ? <><span className="truncate small" title={snapshotLabel(snapshot)}>{snapshotLabel(snapshot)}</span>
+              <div className="context-snapshot"><code title={snapshot.snapshot_id}>{snapshot.snapshot_id}</code>
               <CopyButton value={snapshot.snapshot_id} label="Copy snapshot ID" compact /></div>
-              <SnapshotStatus snapshot={snapshot} /></> : <p className="muted small">No snapshots yet</p>}</>
+              <SnapshotStatus snapshot={snapshot} /></> : !activeIndex && <p className="muted small">No snapshots yet</p>}
+            {activeIndex && (activeIndex.status === "building" || !snapshot) && <IndexStatus index={activeIndex} />}</>
             : <p className="muted small">{catalog ? "No repository selected" : "Waiting for backend"}</p>}
         </div>
         <div className="backend-state"><Activity size={18} /><div>
@@ -92,6 +151,13 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       </div></main>
     </div>
   </WorkspaceContext.Provider>;
+}
+
+export function IndexStatus({ index, snapshot }: { index?: IndexState; snapshot?: Snapshot }) {
+  if (index?.status === "building") return <Badge tone="info">Building…</Badge>;
+  if (snapshot) return <SnapshotStatus snapshot={snapshot} />;
+  if (index?.status === "failed") return <Badge tone="danger">Failed</Badge>;
+  return <Badge>Unindexed</Badge>;
 }
 
 export function SnapshotStatus({ snapshot }: { snapshot: Snapshot }) {

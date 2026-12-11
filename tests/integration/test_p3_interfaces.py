@@ -102,10 +102,19 @@ def test_api_and_mcp_share_snapshots_and_reports(tmp_path, monkeypatch):
         report_id = response.json()["report_id"]
         report = client.get(f"/reports/{report_id}").json()
         assert any(finding["rule_id"] == "S03" for finding in report["findings"])
+        for endpoint, label in ((f"/snapshots/{current}", "Broken caller"),
+                                (f"/reports/{report_id}", "Signature regression")):
+            assert client.post(endpoint + "/label", json={"label": label}).status_code == 200
+            assert client.post(endpoint + "/label", json={"label": "x" * 81}).status_code == 422
+        assert client.get(f"/snapshots/{current}").json()["label"] == "Broken caller"
+        assert client.get(f"/reports/{report_id}").json() == report
         catalog = client.get("/workspace").json()
         assert catalog["repositories"][0]["repo_id"] == repo_id
         assert current in {item["snapshot_id"] for item in catalog["snapshots"]}
         assert report_id in {item["report_id"] for item in catalog["reports"]}
+        named = next(item for item in catalog["reports"] if item["report_id"] == report_id)
+        assert named["label"] == "Signature regression"
+        assert client.post(f"/reports/{report_id}/label", json={"label": ""}).json() == {"label": ""}
 
     async def check_stdio():
         params = StdioServerParameters(

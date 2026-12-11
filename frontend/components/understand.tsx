@@ -3,16 +3,18 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, BookOpen, ChevronRight, ChevronsLeft, ChevronsRight, CircleUserRound,
+import { ArrowDown, ArrowUpRight, BookOpen, ChevronRight, ChevronsLeft, ChevronsRight, CircleUserRound,
   CodeXml, FileCode2, Files, FileText, Folder, GitBranch, GitFork, Info,
-  Layers3, LockKeyhole, MessageSquare, Paperclip, Search, Send, ShieldCheck } from "lucide-react";
-import { api, evidence, modeLabel, post, repoName, snapshotLabel, spanLabel,
-  type Answer, type Evidence, type Mode, type Provenance, type SearchResult,
+  History, Layers3, LoaderCircle, LockKeyhole, MessageSquare, Paperclip, Search, Send, ShieldCheck } from "lucide-react";
+import { api, dateLabel, evidence, modeLabel, post, repoName, snapshotLabel, spanLabel,
+  type Answer, type DirectCall, type Evidence, type Mode, type Provenance, type SearchResult,
   type SourceRef, type SymbolSummary } from "@/lib/api";
 import { Badge, CopyButton, Empty, Message, Modes, Panel, SourcePreview } from "./ui";
 import { SnapshotStatus, useWorkspace, WorkspacePicker } from "./workspace";
 
 interface Question { text: string; mode: Mode; external: boolean }
+interface QuestionHistory { snapshot: string; text: string; mode: Mode; at: string }
+const historyKey = "whisperer.question-history";
 interface Result {
   snapshot: string; question: Question; evidence: Evidence[]; answer?: Answer;
   provenance: Provenance; scores?: number[];
@@ -27,7 +29,7 @@ const initial: Question = { text: "", mode: "hybrid", external: false };
 
 function Consent({ enabled, onChange }: { enabled: boolean; onChange: (enabled: boolean) => void }) {
   return <label className="consent"><LockKeyhole size={18} /><span>
-    <strong>External answers</strong><small>Allow selected source excerpts to be sent to your configured model provider.</small>
+    <strong>External answers</strong><small>Send selected source to your configured model provider.</small>
   </span><input type="checkbox" role="switch" checked={enabled} onChange={(e) => onChange(e.target.checked)} /></label>;
 }
 
@@ -54,7 +56,10 @@ function Compose({ value, onChange, submit, pending, disabled, compact }: {
 }
 
 function ContextLine() {
-  const { repo, snapshot } = useWorkspace();
+  const { repo, snapshot, indexes } = useWorkspace();
+  if (!snapshot && repo && indexes[repo.repo_id]?.status === "building") {
+    return <div className="context-line"><Message tone="note">Indexing repository…</Message></div>;
+  }
   if (!snapshot) return <div className="context-line"><Message tone="note"><Link href="/repositories">Choose or index a repository</Link> to search its source.</Message></div>;
   return <div className="context-line"><span><GitBranch size={16} /><b>{repoName(repo!)}</b></span>
     <SnapshotStatus snapshot={snapshot} /><span><Layers3 size={16} />{snapshotLabel(snapshot)}</span>
@@ -69,16 +74,18 @@ export function Home() {
   return <div className="home">
     <div className="home-hero"><div className="hero-icon"><CodeXml size={33} strokeWidth={1.65} /></div>
       <h1>Codebase Whisperer</h1>
-      <p>Ask questions about your codebase, inspect source evidence, and see what your changes could affect.</p></div>
+      <p>Search your code, ask questions, and inspect source evidence.</p></div>
     <div className="home-context"><WorkspacePicker /><ContextLine /></div>
-    <div className="retrieval-bar"><strong>Retrieval mode</strong><Modes current={question.mode}
-      onChange={(mode) => setQuestion({ ...question, mode })} /></div>
-    <Compose value={question} onChange={setQuestion} disabled={snapshot?.status !== "ready"}
+    <div className="home-controls">
+      <div className="retrieval-bar"><strong>Retrieval mode</strong><Modes current={question.mode}
+        onChange={(mode) => setQuestion({ ...question, mode })} /></div>
+      <Consent enabled={question.external} onChange={(external) => setQuestion({ ...question, external })} />
+    </div>
+    <Compose value={question} onChange={setQuestion} compact disabled={snapshot?.status !== "ready"}
       submit={() => { if (!snapshot || !question.text.trim()) return;
         sessionStorage.setItem("whisperer.question", JSON.stringify({ ...question, snapshot: snapshot.snapshot_id }));
         router.push("/understand");
       }} />
-    <Consent enabled={question.external} onChange={(external) => setQuestion({ ...question, external })} />
     <div className="suggestions"><h2>Try asking</h2><div>{suggestions.map(([Icon, questionText]) =>
       <button type="button" className="suggestion" key={questionText}
         onClick={() => setQuestion({ ...question, text: questionText })}><Icon size={19} />{questionText}</button>)}</div></div>
@@ -176,11 +183,90 @@ function Explorer({ snapshot, onOpen, collapsed, onToggle }: {
   </Panel>;
 }
 
+function CallPaths({ result, pending, open, explore }: {
+  result?: Result; pending: boolean;
+  open: (ref: SourceRef) => void; explore: (query: string) => void;
+}) {
+  if (!result) return <p className="muted small">Search for a function in Graph mode to see its call paths.</p>;
+  if (result.question.mode !== "graph") return <div className="stack">
+    <p className="muted small">Graph mode shows who calls a function and what it calls.</p>
+    <button type="button" className="button secondary small-button" disabled={pending}
+      onClick={() => explore(result.question.text)}>Search in Graph mode</button>
+  </div>;
+  const data = result.provenance;
+  if (data.source !== "graph") return <p className="muted small">Graph data was unavailable for this search. Check the snapshot index and try again.</p>;
+  const inbound = data.direct_calls ?? [];
+  const outbound = data.outgoing_calls ?? [];
+  const focus = data.focus_symbols ?? [];
+  const directIds = new Set([...inbound, ...outbound].map((edge) => edge.edge_id));
+  const related = Object.values(data.expanded ?? {}).filter((edge, index, edges) =>
+    !directIds.has(edge.edge_id) && edges.findIndex((item) => item.edge_id === edge.edge_id) === index);
+  const renderCall = (call: DirectCall, focusName: string) => <li className="call-row" key={call.edge_id}>
+    <div className="call-direction">
+      {[call.source_name, call.target_name].map((name, index) => <div className="call-endpoint" key={index}>
+        {index === 1 && <ArrowDown size={14} aria-label="calls" />}
+        {name && name !== focusName ? <button type="button" className="text-button" disabled={pending}
+          title={"Explore calls for " + name} onClick={() => explore(name)}><code>{name}</code></button>
+          : <code className="call-focus-name">{name ?? "Unknown symbol"}</code>}
+      </div>)}
+    </div>
+    <button type="button" className="text-button call-site" onClick={() => open({
+      path: call.path, start_line: call.span[0], end_line: call.span[1],
+    })}><FileCode2 size={13} />{call.path}:{call.span[0]}</button>
+  </li>;
+  return <>
+    {!focus.length && <p className="muted small">{data.focus_symbols === undefined
+      ? "Run the search against the updated local API to see named call paths."
+      : "No function matched by name. Search for a function such as app.run to see its direct calls."}</p>}
+    {!!focus.length && <p className="muted small">Arrows point from caller to callee. Select a symbol to follow its calls or a line to open the source.</p>}
+    {focus.map((name) => {
+      const callers = inbound.filter((call) => call.target_name === name);
+      const callees = outbound.filter((call) => call.source_name === name);
+      return <section key={name} className="call-focus">
+        <h2><GitFork size={15} /><code>{name}</code></h2>
+        <h3>Called by <small>{callers.length}</small></h3>
+        {callers.length ? <ul>{callers.map((call) => renderCall(call, name))}</ul>
+          : <p className="muted small">No resolved callers.</p>}
+        <h3>Calls <small>{callees.length}</small></h3>
+        {callees.length ? <ul>{callees.map((call) => renderCall(call, name))}</ul>
+          : <p className="muted small">No resolved calls from this symbol.</p>}
+      </section>;
+    })}
+    {(data.direct_calls_truncated || data.outgoing_calls_truncated) &&
+      <p className="muted small">Some direct call sites were omitted at the display limit.</p>}
+    {!!related.length && <details><summary>Other retrieved relationships ({related.length})</summary>
+      <ul className="graph-expansions">{related.map(({ edge_id, kind, path, span }) => <li key={edge_id}>
+        <span>{kind} </span>
+        {path && span && <button type="button" className="text-button"
+          onClick={() => open({ path, start_line: span[0], end_line: span[1] })}>
+          {path}:{span[0]}</button>}
+      </li>)}</ul>
+    </details>}
+  </>;
+}
+
 export function Understand() {
   const workspace = useWorkspace();
   const snapshotId = workspace.snapshot?.snapshot_id;
   const [question, setQuestion] = useState<Question>(initial);
-  const [pending, setPending] = useState(false);
+  const [waiting, setWaiting] = useState<{ snapshot: string; text: string }>();
+  const pending = !!waiting;
+  const inFlight = useRef(false);
+  const [history, setHistory] = useState<QuestionHistory[]>();
+  useEffect(() => {
+    queueMicrotask(() => {
+      try {
+        const entries: unknown = JSON.parse(localStorage.getItem(historyKey) ?? "[]");
+        setHistory((current) => current ?? (Array.isArray(entries) ? entries : []));
+      } catch { setHistory((current) => current ?? []); }
+    });
+  }, []);
+  useEffect(() => {
+    if (history) {
+      try { localStorage.setItem(historyKey, JSON.stringify(history)); }
+      catch { /* History stays available for this visit. */ }
+    }
+  }, [history]);
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<{ snapshot: string; message: string }>();
   const [preview, setPreview] = useState<{ snapshot?: string; ref: SourceRef }>();
@@ -189,9 +275,15 @@ export function Understand() {
   const [viewerKey, setViewerKey] = useState("");
   const sourceViewer = useRef<HTMLDialogElement>(null);
 
-  const execute = useCallback(async (submitted: Question, snapshot: string) => {
-    if (!submitted.text.trim()) return;
-    setPending(true); setError(undefined); setPreview(undefined);
+  const execute = useCallback(async (submitted: Question, snapshot: string, remember = true) => {
+    if (!submitted.text.trim() || inFlight.current) return;
+    inFlight.current = true;
+    setWaiting({ snapshot, text: submitted.text }); setResult(undefined); setError(undefined); setPreview(undefined);
+    if (remember) {
+      const entry = { snapshot, text: submitted.text, mode: submitted.mode, at: new Date().toISOString() };
+      setHistory((current) => [entry, ...(current ?? []).filter((item) =>
+        item.snapshot !== snapshot || item.text !== submitted.text || item.mode !== submitted.mode)].slice(0, 100));
+    }
     try {
       if (submitted.external) {
         const { result: answer } = await post<{ result: Answer }>("/ask", {
@@ -207,7 +299,7 @@ export function Understand() {
       }
       setQuestion((current) => current.text === submitted.text ? { ...current, text: "" } : current);
     } catch (error) { setError({ snapshot, message: (error as Error).message }); }
-    finally { setPending(false); }
+    finally { inFlight.current = false; setWaiting(undefined); }
   }, []);
 
   useEffect(() => {
@@ -224,17 +316,28 @@ export function Understand() {
   const selected = preview?.snapshot === snapshotId ? preview?.ref : active?.evidence[0];
   const sourceKey = selected ? snapshotId + "/" + spanLabel(selected) : "";
   const open = (ref: SourceRef) => { setPreview({ snapshot: snapshotId, ref }); setTab("Evidence"); };
-  const directCalls = active?.provenance.direct_calls ?? [];
-  const directEdges = new Set(directCalls.map((call) => call.edge_id));
-  const expansion = Object.entries(active?.provenance.expanded ?? {}).filter(([, edge]) => !directEdges.has(edge.edge_id));
-  const focused = !!active?.provenance.exact_symbol_seeds?.length;
-  const legacyGraph = focused && active?.provenance.direct_calls === undefined;
+  const explore = (query: string) => {
+    if (!snapshotId || pending) return;
+    setQuestion((current) => ({ ...current, mode: "graph" }));
+    void execute({ text: query, mode: "graph", external: false }, snapshotId, false);
+  };
   const related = active?.evidence.filter((item, index, items) => item.qualified_name &&
     items.findIndex((candidate) => candidate.qualified_name === item.qualified_name) === index).slice(0, 5);
   const inspectorTabs = [["Evidence", FileText], ["Call path", GitFork], ["Details", Info]] as const;
+  const recentQuestions = (history ?? []).filter((item) => item.snapshot === snapshotId).slice(0, 30);
   return <div className="understand-grid" data-explorer-collapsed={explorerCollapsed}>
-      <Explorer key={snapshotId} snapshot={snapshotId} onOpen={open} collapsed={explorerCollapsed}
-        onToggle={() => setExplorerCollapsed(!explorerCollapsed)} />
+      <div className="explorer-column">
+        <Explorer key={snapshotId} snapshot={snapshotId} onOpen={open} collapsed={explorerCollapsed}
+          onToggle={() => setExplorerCollapsed(!explorerCollapsed)} />
+        {!explorerCollapsed && <details className="panel question-history" open>
+          <summary><History size={15} />Question history</summary>
+          <div className="history-list">{recentQuestions.length ? recentQuestions.map((item) =>
+            <button type="button" className="history-entry" key={item.text + item.mode} title={item.text}
+              disabled={pending} onClick={() => setQuestion({ text: item.text, mode: item.mode, external: false })}>
+              <span>{item.text}</span><small>{dateLabel(item.at)} · {modeLabel(item.mode)}</small>
+            </button>) : <p className="muted small">No questions for this snapshot yet.</p>}</div>
+        </details>}
+      </div>
       <section className="question-column" aria-labelledby="understand-title">
         <header className="understand-heading">
           <MessageSquare size={24} aria-hidden="true" />
@@ -266,7 +369,11 @@ export function Understand() {
                 </div>
               </div>
             </article>}
-            {pending && <div className="loading" role="status">Searching the snapshot…</div>}
+            {waiting?.snapshot === snapshotId && waiting && <article className="transcript">
+              <div className="user-question"><CircleUserRound size={21} aria-hidden="true" /><span>{waiting.text}</span></div>
+              <div className="response waiting-response" role="status"><LoaderCircle size={19} aria-hidden="true" />
+                Searching the snapshot…</div>
+            </article>}
             {error?.snapshot === snapshotId && error && <Message>{error.message}</Message>}
         </div>
       </section>
@@ -322,29 +429,7 @@ export function Understand() {
               </dialog>
             </section>}
           </>}
-          {tab === "Call path" && <>
-            {focused && <><h2>Direct callers</h2>
-              {directCalls.length ? directCalls.map((call) => <div className="relation" key={call.edge_id}>
-                <GitFork size={16} /><div><strong>{call.source_name ?? "Caller"}</strong>
-                  <p>Calls <code>{call.target_name ?? "matched symbol"}</code></p>
-                  <button className="text-button" onClick={() => open({
-                    path: call.path, start_line: call.span[0], end_line: call.span[1],
-                  })}>{call.path}:{call.span[0]}</button></div>
-              </div>) : legacyGraph
-                ? <Message tone="note">This result lacks direct-caller data. Restart the local API and run the search again.</Message>
-                : <p className="muted small">No resolved direct callers for the matched symbol in this snapshot.</p>}</>}
-            {active?.provenance.direct_calls_truncated && <p className="muted small">Showing the first {directCalls.length} direct call sites.</p>}
-            {expansion.length > 0 && <details open={!focused}>
-              <summary>{focused ? "Other retrieved relationships" : "Retrieved graph relationships"}</summary>
-              <div className="stack graph-expansions">{expansion.map(([id, edge]) => {
-                const related = active?.evidence.find((item) => item.chunk_id === id);
-                return <div className="relation" key={id}><GitFork size={16} />
-                  <div><strong>{related?.qualified_name ?? "Related source"}</strong><p>{edge.kind} · {edge.path ?? related?.path}
-                    {edge.span ? ":" + edge.span[0] : ""}</p></div></div>;
-              })}</div>
-            </details>}
-            {!focused && !expansion.length && <p className="muted small">Graph mode shows relationships found in the retrieved source.</p>}
-          </>}
+          {tab === "Call path" && <CallPaths result={active} pending={pending} open={open} explore={explore} />}
           {tab === "Details" && <><h2>Search details</h2>
             {active ? <><div className="key-value"><span>Mode</span><strong>{modeLabel(active.question.mode)}</strong></div>
               <div className="key-value"><span>Snapshot</span><CopyButton value={active.snapshot} label="Copy ID" /></div>

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Activity, Check, ChevronDown, CircleAlert, Copy, FileCode2, GitBranch,
   GitFork, Layers3, Search, X } from "lucide-react";
-import { api, modeLabel, modes, spanLabel, type Mode, type SourceRef } from "@/lib/api";
+import { api, modeLabel, modes, post, spanLabel, type Mode, type SourceRef } from "@/lib/api";
 
 export function PageHeading({ title, description, action }: {
   title: string; description: string; action?: React.ReactNode;
@@ -47,6 +47,41 @@ export function CopyButton({ value, label = "Copy", compact = false }: {
       } catch { setFailed(true); }
     }}>{copied ? <Check size={15} /> : <Copy size={15} />}{!compact && (failed ? "Clipboard unavailable" : copied ? "Copied" : label)}</button>;
 }
+export function LabelEditor({ id, kind, label, onSave }: {
+  id: string; kind: "snapshot" | "report"; label?: string; onSave: () => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return <>
+    <button type="button" className="button secondary small-button" onClick={() => {
+      setName(label ?? ""); setError(""); dialog.current?.showModal();
+    }}>Rename {kind}</button>
+    <dialog className="form-dialog" aria-label={"Rename " + kind} ref={dialog}>
+      <Panel title={"Rename " + kind}>
+        <form className="panel-body stack" onSubmit={async (e) => {
+          e.preventDefault(); setBusy(true); setError("");
+          try {
+            const endpoint = kind === "snapshot" ? "/snapshots/" : "/reports/";
+            await post(endpoint + id + "/label", { label: name });
+            await onSave(); dialog.current?.close();
+          } catch (error) { setError((error as Error).message); }
+          finally { setBusy(false); }
+        }}>
+          <label className="field">Display name<input autoFocus value={name} maxLength={80}
+            onChange={(e) => setName(e.target.value)} placeholder="e.g. Before auth refactor" /></label>
+          <p className="muted small">Leave blank to clear the name. The ID stays <code>{id}</code>.</p>
+          {error && <Message>{error}</Message>}
+          <div className="actions right"><button type="button" className="button secondary"
+            onClick={() => dialog.current?.close()}>Cancel</button>
+            <button className="button primary" disabled={busy}>{busy ? "Saving…" : "Save name"}</button></div>
+        </form>
+      </Panel>
+    </dialog>
+  </>;
+}
+
 const modeIcons = { keyword: Search, vector: Layers3, hybrid: GitBranch, graph: GitFork };
 export function Modes({ current, onChange }: { current: Mode; onChange: (mode: Mode) => void }) {
   return <div className="mode-group" role="group" aria-label="Retrieval mode">{modes.map((mode) => {

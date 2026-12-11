@@ -2,8 +2,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Activity, ChevronRight, Download, FileCode2, GitFork, Play, TriangleAlert } from "lucide-react";
-import { api, dateLabel, downloadJson, post, snapshotLabel, type ChangeReport, type Finding, type ReportRef } from "@/lib/api";
-import { Badge, CopyButton, Empty, Message, PageHeading, Panel, Select, SourcePreview } from "./ui";
+import { api, dateLabel, downloadJson, post, reportLabel, snapshotLabel, type ChangeReport, type Finding, type ReportRef } from "@/lib/api";
+import { Badge, CopyButton, Empty, LabelEditor, Message, PageHeading, Panel, Select, SourcePreview } from "./ui";
 import { useWorkspace, WorkspacePicker } from "./workspace";
 
 const ruleNames: Record<string, string> = {
@@ -29,6 +29,11 @@ export function Analyse() {
     worktrees.find((snapshot) => snapshot.base_sha === baseline?.base_sha) ?? worktrees[0];
   const report = result?.repo_id === id ? result : undefined;
   const saved = state.catalog?.reports.filter((report) => report.repo_id === id) ?? [];
+  const activeReport = saved.find((item) => item.report_id === report?.report_id);
+  const snapshotName = (identifier: string) => {
+    const snapshot = state.snapshots.find((item) => item.snapshot_id === identifier);
+    return snapshot ? snapshotLabel(snapshot) : identifier;
+  };
   const visible = report?.findings.filter((item) => filter === "all" || item.severity === filter) ?? [];
   const finding = visible.find((item) => item.finding_id === findingId) ?? visible[0];
   const mismatch = !!(baseline && current && baseline.base_sha !== current.base_sha);
@@ -37,15 +42,17 @@ export function Analyse() {
     if (!id) return;
     setBusy("Capturing snapshots…"); setError("");
     try {
-      const base = await post<{ snapshot_id: string }>("/repos/" + id + "/snapshots", {
-        repo_id: id, mode: "base", build_vectors: false,
+      const pair = await state.runIndexing(id, async () => {
+        const base = await post<{ snapshot_id: string }>("/repos/" + id + "/snapshots", {
+          repo_id: id, mode: "base", build_vectors: false,
+        });
+        const info = await api<{ base_sha: string }>("/snapshots/" + base.snapshot_id);
+        const tree = await post<{ snapshot_id: string }>("/repos/" + id + "/snapshots", {
+          repo_id: id, mode: "worktree", base_sha: info.base_sha, build_vectors: false,
+        });
+        return { repo: id, base: base.snapshot_id, current: tree.snapshot_id };
       });
-      const info = await api<{ base_sha: string }>("/snapshots/" + base.snapshot_id);
-      const tree = await post<{ snapshot_id: string }>("/repos/" + id + "/snapshots", {
-        repo_id: id, mode: "worktree", base_sha: info.base_sha, build_vectors: false,
-      });
-      await state.reload();
-      setSelection({ repo: id, base: base.snapshot_id, current: tree.snapshot_id });
+      setSelection(pair);
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(""); }
   }
@@ -93,13 +100,18 @@ export function Analyse() {
           onClick={() => void run()}><Play size={16} />Run analysis</button>
       </div>
       <div className="analysis-actions">
-        <button className="button secondary" disabled={!!busy || !state.repo?.available || state.repo.source_kind !== "local"} onClick={() => void capture()}>
+        <button className="button secondary" disabled={!!busy || !state.repo?.available || state.repo.source_kind !== "local" ||
+          !!state.indexingMessage || !!state.error} onClick={() => void capture()}>
           <GitFork size={16} />Capture baseline + worktree</button>
         {saved.length > 0 && <Select label="Saved report" value={report?.report_id ?? ""} onChange={(e) => { if (e.target.value) void run(e.target.value); }} disabled={!!busy}>
           <option value="">Open a saved report…</option>
-          {saved.map((item) => <option key={item.report_id} value={item.report_id}>{item.report_id} · {dateLabel(item.created_at)}</option>)}
+          {saved.map((item) => <option key={item.report_id} value={item.report_id}>{reportLabel(item)}</option>)}
         </Select>}
       </div>
+      {state.indexingMessage && <Message tone="note">{state.indexingMessage}</Message>}
+      {!busy && state.repo?.source_kind === "github" && <Message tone="note">Open a saved report or select a local checkout to capture a working tree.</Message>}
+      {!busy && state.repo?.source_kind === "local" && !state.repo.available && <Message tone="note">
+        The local checkout is unavailable. Restore the folder to capture new snapshots.</Message>}
       {mismatch && <Message tone="note">Choose snapshots with the same base commit, or capture a fresh pair.</Message>}
       {busy && <div className="loading compact" role="status">{busy}</div>}
       {error && <Message>{error}</Message>}
@@ -134,12 +146,15 @@ export function Analyse() {
             action={finding && <Badge tone={tone(finding.severity)}>{finding.classification}</Badge>}>
             <div className="panel-body stack">
               {finding && <><p>{finding.explanation}</p><div className="split-preview">{previews(finding)}</div></>}
-              <div className="report-meta"><span>Report <code>{report.report_id}</code></span>
+              <div className="report-meta"><span><strong>{activeReport?.label || "Change report"}</strong> <code>{report.report_id}</code></span>
+                <CopyButton value={report.report_id} compact label="Copy report ID" />
+                <LabelEditor key={report.report_id} id={report.report_id} kind="report"
+                  label={activeReport?.label} onSave={state.reload} />
                 <CopyButton value={JSON.stringify(report, null, 2)} label="Copy report" />
                 <button className="button secondary" onClick={() => downloadJson(report.report_id, report)}><Download size={16} />Export JSON</button></div>
               <div className="report-context">
-                <span>Baseline <code>{report.base_snapshot_id}</code></span>
-                <span>Worktree <code>{report.current_snapshot_id}</code></span></div>
+                <span title={report.base_snapshot_id}>Baseline <strong>{snapshotName(report.base_snapshot_id)}</strong></span>
+                <span title={report.current_snapshot_id}>Worktree <strong>{snapshotName(report.current_snapshot_id)}</strong></span></div>
             </div>
           </Panel>
           <Panel title="Potential impact" icon={<GitFork size={17} />}><div className="panel-body stack">

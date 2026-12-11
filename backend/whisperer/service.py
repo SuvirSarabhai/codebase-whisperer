@@ -1,18 +1,19 @@
 """Persistent snapshots and reports shared by local adapters."""
 
 import json
+import os
 import re
 import sqlite3
 import sys
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 
 import networkx as nx
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
-from whisperer import repo
+from whisperer import qa, repo
 from whisperer.contracts import (
     AnalyzeChangesRequest,
     AskRequest,
@@ -34,7 +35,6 @@ from whisperer.contracts import (
     WhispererError,
 )
 from whisperer.graph import build_graph
-from whisperer.qa import ask
 from whisperer.retrieval import (
     VectorIndex,
     create_chunks,
@@ -48,11 +48,45 @@ from whisperer.safety import analyze_changes
 
 MAX_EVIDENCE_IDS = 20
 _vector_lock = Lock()
+_indexing_repo: str | None = None
+INDEX_BUSY = "A repository is being indexed. Wait for it to finish, then try again."
+
+
+@contextmanager
+def _workspace_write_lock():
+    repo.MANAGED_ROOT.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(repo.MANAGED_ROOT / "index-lock.db", timeout=0.05)) as lock:
+        try:
+            lock.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                raise
+            raise WhispererError(ErrorCode.CONFLICT, INDEX_BUSY) from exc
+        yield
+
+
+def indexing_status() -> dict:
+    active = _indexing_repo
+    if active:
+        return {"busy": True, "repo_id": active}
+    try:
+        with _workspace_write_lock():
+            return {"busy": False, "repo_id": None}
+    except WhispererError as exc:
+        if exc.code != ErrorCode.CONFLICT:
+            raise
+        return {"busy": True, "repo_id": _indexing_repo}
+
+
+def remove_repository(repo_id: str) -> None:
+    with _workspace_write_lock():
+        repo.unregister_repo(repo_id)
 
 
 class IndexedSnapshot(BaseModel):
     snapshot: Snapshot
     vector_diagnostic: str | None = None
+    ref: str | None = None
     manifest: list[ManifestEntry]
     nodes: list[Node]
     edges: list[Edge]
@@ -106,6 +140,57 @@ def load_report(report_id: str) -> ChangeReport:
     return ChangeReport.model_validate_json(_read_record(_record_path("report", report_id)))
 
 
+class DisplayLabel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    label: str = Field(max_length=80, pattern=r"^[^\x00-\x1f\x7f]*$")
+
+
+def read_settings() -> qa.GenerationSettings | None:
+    path = repo.MANAGED_ROOT / "generation-settings.json"
+    try:
+        return qa.GenerationSettings.model_validate_json(path.read_bytes())
+    except FileNotFoundError:
+        return None
+
+
+def settings_summary() -> dict:
+    providers = qa.provider_catalog()
+    stored = read_settings()
+    provider = stored.provider if stored else qa.PROVIDER
+    return {
+        "provider": provider if provider in providers else "none",
+        "model_id": stored.model_id if stored else "",
+        "max_output_tokens": stored.max_output_tokens if stored else None,
+        "providers": {
+            name: {
+                "key_env": key, "default_model": model, "default_limit": limit,
+                "configured": not key or bool(os.getenv(key)),
+            }
+            for name, (key, model, limit) in providers.items()
+        },
+    }
+
+
+def save_settings(value: qa.GenerationSettings) -> dict:
+    _write_record(repo.MANAGED_ROOT / "generation-settings.json", value)
+    return settings_summary()
+
+
+def _display_label(record: Path) -> str:
+    try:
+        return DisplayLabel.model_validate_json(record.with_name("label.json").read_bytes()).label
+    except (FileNotFoundError, ValueError):
+        return ""
+
+
+def save_label(kind: str, identifier: str, value: DisplayLabel) -> dict:
+    record = _record_path(kind, identifier)
+    if not record.is_file():
+        raise WhispererError(ErrorCode.NOT_FOUND, "Snapshot or report not found")
+    _write_record(record.with_name("label.json"), value)
+    return value.model_dump()
+
+
 def snapshot_summary(indexed: IndexedSnapshot) -> dict:
     return {
         **indexed.snapshot.model_dump(mode="json"),
@@ -115,6 +200,8 @@ def snapshot_summary(indexed: IndexedSnapshot) -> dict:
         "chunks": len(indexed.chunks),
         "retrieval_ready": indexed.vector_ready,
         "retrieval_diagnostic": indexed.vector_diagnostic,
+        "ref": indexed.ref,
+        "label": _display_label(_record_path("snap", indexed.snapshot.snapshot_id)),
     }
 
 
@@ -150,21 +237,19 @@ def workspace_catalog() -> dict:
                         "chunks": len(record["chunks"]),
                         "retrieval_ready": record["vector_ready"],
                         "retrieval_diagnostic": record.get("vector_diagnostic"),
+                        "ref": record.get("ref"),
+                        "label": _display_label(path),
                     }
                 )
             elif path.parent.name.startswith("report_"):
-                reports.append(
-                    {
-                        key: record[key]
-                        for key in (
-                            "report_id",
-                            "repo_id",
-                            "base_snapshot_id",
-                            "current_snapshot_id",
-                            "created_at",
-                        )
-                    }
-                )
+                summary = {
+                    key: record[key]
+                    for key in (
+                        "report_id", "repo_id", "base_snapshot_id",
+                        "current_snapshot_id", "created_at",
+                    )
+                }
+                reports.append({**summary, "label": _display_label(path)})
         except (OSError, ValueError, KeyError, TypeError):
             unreadable += 1
     return {
@@ -217,12 +302,24 @@ def snapshot_evidence(snapshot_id: str, chunk_ids: list[str]) -> dict:
 
 
 def index_snapshot(request: BuildSnapshotRequest) -> IndexedSnapshot:
+    global _indexing_repo
+    with _workspace_write_lock():
+        _indexing_repo = request.repo_id
+        try:
+            return _build_index(request)
+        finally:
+            _indexing_repo = None
+
+
+def _build_index(request: BuildSnapshotRequest) -> IndexedSnapshot:
     registered, root = repo.get_registered_repo(request.repo_id)
     # Public repositories are captured directly from their managed Git object store.
     mode = request.mode if registered.source_kind.value == "local" else SnapshotMode.BASE
+    ref = request.base_sha or registered.default_ref
+    ref_label = repo.describe_ref(root, ref)
     snapshot, manifest, diagnostics = repo.capture_snapshot(
         root,
-        request.base_sha or registered.default_ref,
+        ref,
         mode,
         repo_id=request.repo_id,
     )
@@ -257,6 +354,7 @@ def index_snapshot(request: BuildSnapshotRequest) -> IndexedSnapshot:
         chunks=chunks.chunks,
         vector_ready=vector_ready,
         vector_diagnostic=vector_diagnostic,
+        ref=ref_label,
     )
     _write_record(path, indexed)
     return indexed
@@ -307,7 +405,9 @@ def ask_snapshot(request: AskRequest) -> AskResponse:
         )
     )
     chunks = {chunk.chunk_id: chunk for chunk in indexed.chunks}
-    return ask(request, [chunks[key] for key in result.chunk_ids], result.provenance)
+    return qa.ask(
+        request, [chunks[key] for key in result.chunk_ids], result.provenance, read_settings()
+    )
 
 
 def analyze_snapshots(request: AnalyzeChangesRequest) -> ChangeReport:

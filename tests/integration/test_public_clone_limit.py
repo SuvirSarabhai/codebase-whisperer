@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 from whisperer import repo
-from whisperer.contracts import ErrorCode, WhispererError
+from whisperer.contracts import ErrorCode, SnapshotMode, WhispererError
 
 
 def test_managed_clone_enforces_disk_limit(tmp_path, monkeypatch):
@@ -37,3 +37,16 @@ def test_managed_clone_enforces_disk_limit(tmp_path, monkeypatch):
     repo._clone_public(source.as_uri(), destination)
     assert (destination / ".git").is_dir()
     assert not (destination / "fixture.py").exists()
+
+    subprocess.run(["git", "branch", "demo-feature"], cwd=source, check=True)
+    branch_checkout = destination.with_name("branch-checkout")
+    repo._clone_public(source.as_uri(), branch_checkout, "demo-feature")
+    assert repo.describe_ref(branch_checkout, "HEAD") == "demo-feature"
+    monkeypatch.setattr(repo, "MANAGED_ROOT", tmp_path / "records")
+    snapshot, manifest, _ = repo.capture_snapshot(branch_checkout, "demo-feature", SnapshotMode.BASE)
+    assert snapshot.mode == SnapshotMode.BASE
+    assert [entry.relative_path for entry in manifest] == ["fixture.py"]
+    branches = subprocess.check_output(
+        ["git", "branch", "--list", "--format=%(refname:short)"], cwd=branch_checkout, text=True
+    )
+    assert branches.strip() == "demo-feature"

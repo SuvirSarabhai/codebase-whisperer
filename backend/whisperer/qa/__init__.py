@@ -11,10 +11,12 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import quote
 
 import httpx
 from dotenv import load_dotenv
+from pydantic import BaseModel, ConfigDict, Field
 
 from whisperer.contracts import (
     AskRequest,
@@ -37,6 +39,7 @@ load_dotenv(Path(__file__).parents[3] / ".env")
 MAX_CONTEXT_TOKENS = 4000
 GENERATION_TIMEOUT = 45
 MAX_RETRIES = 1
+NIM_COMPLETION_TOKENS = 3072
 
 PROVIDER = os.environ.get(
     "WHISPERER_PROVIDER", "none"
@@ -47,7 +50,30 @@ NIM_API_KEY = os.environ.get("NVIDIA_NIM_API_KEY")
 NIM_BASE_URL = os.environ.get("NVIDIA_NIM_BASE_URL", "https://integrate.api.nvidia.com/v1")
 NIM_MODEL = os.environ.get("NVIDIA_NIM_MODEL", "meta/llama-3.1-70b-instruct")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-1.5-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+Provider = Literal["none", "nim", "groq", "gemini", "anthropic", "xai", "openai"]
+
+
+class GenerationSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    provider: Provider
+    model_id: str = Field(
+        default="", max_length=120, pattern=r"^(?:[A-Za-z0-9][A-Za-z0-9._:/-]*)?$"
+    )
+    max_output_tokens: int | None = Field(default=None, ge=128, le=8192)
+
+
+def provider_catalog() -> dict[str, tuple[str, str, int]]:
+    return {
+        "none": ("", "", 1024),
+        "nim": ("NVIDIA_NIM_API_KEY", NIM_MODEL, NIM_COMPLETION_TOKENS),
+        "groq": ("GROQ_API_KEY", GROQ_MODEL, 1024),
+        "gemini": ("GEMINI_API_KEY", GEMINI_MODEL, 3072),
+        "anthropic": ("ANTHROPIC_API_KEY", os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6"), 2048),
+        "xai": ("XAI_API_KEY", os.getenv("XAI_MODEL", "grok-4.3"), 3072),
+        "openai": ("OPENAI_API_KEY", os.getenv("OPENAI_MODEL", "gpt-4.1-mini"), 2048),
+    }
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -119,20 +145,23 @@ class GenerationResult:
     status: QAStatus
 
 
-def _call_groq(prompt: str, timeout: int = GENERATION_TIMEOUT) -> str:
+def _call_groq(
+    prompt: str, timeout: int = GENERATION_TIMEOUT, *,
+    model_id: str | None = None, max_output_tokens: int | None = None,
+) -> str:
     """Call Groq API."""
     if not GROQ_API_KEY:
         raise WhispererError(ErrorCode.UNAVAILABLE, "GROQ_API_KEY not set")
 
     headers = {"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"}
     payload = {
-        "model": GROQ_MODEL,
+        "model": model_id or GROQ_MODEL,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.1,
-        "max_tokens": 1024,
+        "max_tokens": max_output_tokens or 1024,
         "response_format": {"type": "json_object"},
     }
 
@@ -145,22 +174,26 @@ def _call_groq(prompt: str, timeout: int = GENERATION_TIMEOUT) -> str:
         return data["choices"][0]["message"]["content"]
 
 
-def _call_gemini(prompt: str, timeout: int = GENERATION_TIMEOUT) -> str:
+def _call_gemini(
+    prompt: str, timeout: int = GENERATION_TIMEOUT, *,
+    model_id: str | None = None, max_output_tokens: int | None = None,
+) -> str:
     """Call Gemini API."""
     if not GEMINI_API_KEY:
         raise WhispererError(ErrorCode.UNAVAILABLE, "GEMINI_API_KEY not set")
 
-    headers = {"Content-Type": "application/json"}
+    headers = {"x-goog-api-key": GEMINI_API_KEY}
     payload = {
         "contents": [{"parts": [{"text": SYSTEM_PROMPT + "\n\n" + prompt}]}],
         "generationConfig": {
             "temperature": 0.1,
-            "maxOutputTokens": 1024,
+            "maxOutputTokens": max_output_tokens or 3072,
             "responseMimeType": "application/json",
         },
     }
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+    model = quote(model_id or GEMINI_MODEL, safe="")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
     with httpx.Client(timeout=timeout) as client:
         resp = client.post(url, headers=headers, json=payload)
@@ -169,7 +202,10 @@ def _call_gemini(prompt: str, timeout: int = GENERATION_TIMEOUT) -> str:
         return data["candidates"][0]["content"]["parts"][0]["text"]
 
 
-def _call_nim(prompt: str, timeout: int = GENERATION_TIMEOUT) -> str:
+def _call_nim(
+    prompt: str, timeout: int = GENERATION_TIMEOUT, *,
+    model_id: str | None = None, max_output_tokens: int | None = None,
+) -> str:
     """Call NVIDIA NIM API (OpenAI-compatible)."""
     if not NIM_API_KEY:
         raise WhispererError(ErrorCode.UNAVAILABLE, "NVIDIA_NIM_API_KEY not set")
@@ -179,13 +215,14 @@ def _call_nim(prompt: str, timeout: int = GENERATION_TIMEOUT) -> str:
         "Content-Type": "application/json",
     }
     payload = {
-        "model": NIM_MODEL,
+        "model": model_id or NIM_MODEL,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.1,
-        "max_tokens": 1024,
+        # Reasoning tokens count against NIM's completion budget.
+        "max_tokens": max_output_tokens or NIM_COMPLETION_TOKENS,
         "response_format": {"type": "json_object"},
     }
 
@@ -198,10 +235,51 @@ def _call_nim(prompt: str, timeout: int = GENERATION_TIMEOUT) -> str:
         return data["choices"][0]["message"]["content"]
 
 
+def _call_additional_provider(prompt: str, settings: GenerationSettings) -> str:
+    key_name, default_model, default_limit = provider_catalog()[settings.provider]
+    credential = os.getenv(key_name)
+    if not credential:
+        raise WhispererError(ErrorCode.UNAVAILABLE, f"{key_name} not set")
+    model = settings.model_id or default_model
+    limit = settings.max_output_tokens or default_limit
+    message = {"role": "user", "content": prompt}
+    with httpx.Client(timeout=GENERATION_TIMEOUT) as client:
+        if settings.provider == "anthropic":
+            response = client.post(
+                "https://api.anthropic.com/v1/messages",
+                headers={"x-api-key": credential, "anthropic-version": "2023-06-01"},
+                json={
+                    "model": model, "system": SYSTEM_PROMPT, "messages": [message],
+                    "max_tokens": limit,
+                },
+            )
+            response.raise_for_status()
+            return "".join(
+                block["text"] for block in response.json()["content"] if block["type"] == "text"
+            )
+        base_url = {
+            "openai": "https://api.openai.com/v1",
+            "xai": "https://api.x.ai/v1",
+        }[settings.provider]
+        response = client.post(
+            base_url + "/chat/completions",
+            headers={"Authorization": f"Bearer {credential}"},
+            json={
+                "model": model,
+                "messages": [{"role": "system", "content": SYSTEM_PROMPT}, message],
+                "max_completion_tokens": limit,
+                "response_format": {"type": "json_object"},
+            },
+        )
+        response.raise_for_status()
+        return response.json()["choices"][0]["message"]["content"]
+
+
 def generate_answer(
     chunks: list[Chunk],
     question: str,
     provider: str = PROVIDER,
+    settings: GenerationSettings | None = None,
 ) -> GenerationResult:
     """Generate answer using selected provider."""
     context, used_ids = assemble_context(chunks)
@@ -211,12 +289,24 @@ def generate_answer(
     if not used_ids:
         return GenerationResult("", [], QAStatus.INSUFFICIENT_EVIDENCE)
     adapter = {"groq": _call_groq, "gemini": _call_gemini, "nim": _call_nim}.get(provider)
-    if adapter is None:
+    if adapter is None and provider not in {"anthropic", "openai", "xai"}:
         return GenerationResult("", [], QAStatus.GENERATION_UNAVAILABLE)
 
     for _ in range(MAX_RETRIES + 1):
         try:
-            message = json.loads(adapter(prompt))
+            if adapter is None:
+                output = _call_additional_provider(
+                    prompt, settings or GenerationSettings(provider=provider),
+                )
+            elif settings:
+                output = adapter(
+                    prompt, model_id=settings.model_id or None,
+                    max_output_tokens=settings.max_output_tokens,
+                )
+            else:
+                output = adapter(prompt)
+            output = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", output, flags=re.I)
+            message = json.loads(output)
             if not isinstance(message, dict):
                 continue
             answer = message.get("answer")
@@ -242,6 +332,7 @@ def ask(
     request: AskRequest,
     chunks: list[Chunk],
     retrieval_provenance: dict[str, Any],
+    settings: GenerationSettings | None = None,
 ) -> AskResponse:
     """Return cited evidence and only send source to a provider after explicit opt-in."""
     if any(chunk.snapshot_id != request.snapshot_id for chunk in chunks):
@@ -259,9 +350,12 @@ def ask(
         result = GenerationResult("", [], QAStatus.GENERATION_UNAVAILABLE)
         diagnostics.append("External generation requires explicit source-sharing opt-in")
     else:
-        result = generate_answer(chunks, request.question, PROVIDER)
-        diagnostics.append(f"Provider: {PROVIDER}")
-        model = {"groq": GROQ_MODEL, "gemini": GEMINI_MODEL, "nim": NIM_MODEL}.get(PROVIDER)
+        provider = settings.provider if settings else PROVIDER
+        result = generate_answer(chunks, request.question, provider, settings)
+        diagnostics.append(f"Provider: {provider}")
+        model = (settings.model_id if settings else "") or provider_catalog().get(
+            provider, ("", "", 1024)
+        )[1]
         if model:
             diagnostics.append(f"Model: {model}")
         if result.status == QAStatus.GENERATION_UNAVAILABLE:

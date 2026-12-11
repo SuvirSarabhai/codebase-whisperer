@@ -1,7 +1,9 @@
 """Verification cases for the reduced MVP's snapshot and citation gates."""
 
+import json
 import subprocess
 
+import httpx
 from whisperer.contracts import (
     AnalyzeChangesRequest,
     AskRequest,
@@ -18,7 +20,7 @@ from whisperer.contracts import (
     Snapshot,
     SnapshotMode,
 )
-from whisperer.qa import ask
+from whisperer.qa import MAX_CONTEXT_TOKENS, _call_nim, ask, assemble_context
 from whisperer.repo import register_repo
 from whisperer.retrieval import retrieve
 from whisperer.service import (
@@ -147,6 +149,63 @@ def test_provider_citations_are_checked_against_sent_evidence(monkeypatch):
     ]
 
 
+def test_nim_request_leaves_completion_space_after_reasoning(monkeypatch):
+    def respond(request):
+        payload = json.loads(request.content)
+        assert payload["max_tokens"] == 3072
+        assert payload["response_format"] == {"type": "json_object"}
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    client = httpx.Client(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr("whisperer.qa.NIM_API_KEY", "example-test-key")
+    monkeypatch.setattr("whisperer.qa.httpx.Client", lambda **_: client)
+    assert _call_nim("Example prompt") == "{}"
+
+
+def test_evidence_budget_uses_bytes_and_preserves_later_small_chunks():
+    def chunk(path, text):
+        return Chunk(
+            snapshot_id="snap_1111111111111111", path=path, start_line=1, end_line=1,
+            content_hash="a" * 64, text=text,
+        )
+
+    filler = chunk("first.py", "")
+    overhead = len(f"[chunk_id: {filler.chunk_id}] first.py:1-1\n\n---\n")
+    exact = chunk("first.py", "a" * (MAX_CONTEXT_TOKENS - overhead))
+    small = chunk("small.py", "return 42")
+    assert assemble_context([exact, small])[1] == [exact.chunk_id]
+    oversized = chunk("first.py", exact.text + "x")
+    assert assemble_context([oversized, small])[1] == [small.chunk_id]
+    same_character_count = chunk("first.py", exact.text[:-1] + "é")
+    assert assemble_context([same_character_count, small])[1] == [small.chunk_id]
+
+    secret = chunk("hidden.py", 'api_key = "synthetic-placeholder"')
+    context, ids = assemble_context([secret, small])
+    assert ids == [small.chunk_id]
+    assert "synthetic-placeholder" not in context
+    chunks = [chunk(f"file{i}.py", "x") for i in range(9)]
+    assert assemble_context(chunks)[1] == [item.chunk_id for item in chunks[:8]]
+
+
+def test_long_answer_survives_provider_retry_and_validation(monkeypatch):
+    item = Chunk(
+        snapshot_id="snap_1111111111111111", path="fixture.py", start_line=1, end_line=1,
+        content_hash="a" * 64, text="return 42",
+    )
+    answer = "\n\n".join(f"{index}. The function returns 42." for index in range(1, 81))
+    replies = iter(["", json.dumps({
+        "status": "answered", "answer": answer, "citations": [item.chunk_id],
+    })])
+    monkeypatch.setattr("whisperer.qa.PROVIDER", "nim")
+    monkeypatch.setattr("whisperer.qa._call_nim", lambda _: next(replies))
+    result = ask(AskRequest(
+        snapshot_id=item.snapshot_id, question="Explain the result.", allow_external=True,
+    ), [item], {}).result
+    assert result.status == QAStatus.ANSWERED
+    assert result.answer == answer
+    assert result.citations[0]["path"] == "fixture.py"
+
+
 def test_graph_mode_adds_cross_file_evidence_beyond_ranked_search(monkeypatch):
     snapshot = Snapshot(
         repo_id="repo_1111111111111111",
@@ -249,3 +308,16 @@ def test_graph_mode_adds_cross_file_evidence_beyond_ranked_search(monkeypatch):
         }
     ]
     assert seed.chunk_id not in result.provenance["expanded"]
+
+    # Following a qualified name selects that definition and shows its outgoing call.
+    other_run = caller.model_copy(update={
+        "symbol_id": unrelated.symbol_id, "path": unrelated.path, "qualified_name": "other.run",
+    })
+    result = retrieve(
+        snapshot, "caller.run", RetrievalMode.GRAPH,
+        3, [seed, neighbor, unrelated], [definition, caller, other_run], [edge], None, object(),
+    )
+    assert result.provenance["focus_symbols"] == ["caller.run"]
+    assert not result.provenance["direct_calls"]
+    assert result.provenance["outgoing_calls"][0]["target_name"] == "callee.compute"
+    assert result.provenance["outgoing_calls"][0]["span"] == (1, 1)

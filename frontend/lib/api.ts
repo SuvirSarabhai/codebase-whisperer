@@ -4,17 +4,18 @@ export const modeLabel = (mode: Mode) => mode[0].toUpperCase() + mode.slice(1);
 
 export interface Repository {
   repo_id: string; source_kind: "local" | "github"; canonical_path_or_url: string;
-  default_ref: string; available: boolean;
+  default_ref: string; available: boolean; created_at: string;
 }
 export interface Snapshot {
   snapshot_id: string; repo_id: string; base_sha: string; mode: "base" | "worktree";
   status: "ready" | "building" | "failed"; created_at: string; files: number; nodes: number;
   edges: number; chunks: number; retrieval_ready: boolean; diagnostics: string[];
   retrieval_diagnostic?: string | null;
+  ref?: string | null; label?: string;
 }
 export interface ReportSummary {
   report_id: string; repo_id: string; base_snapshot_id: string; current_snapshot_id: string;
-  created_at: string;
+  created_at: string; label?: string;
 }
 export interface Catalog {
   repositories: Repository[]; snapshots: Snapshot[]; reports: ReportSummary[];
@@ -34,6 +35,9 @@ export interface Provenance {
   expanded?: Record<string, Expansion>; exact_symbol_seeds?: string[];
   direct_calls?: DirectCall[];
   direct_calls_truncated?: boolean;
+  focus_symbols?: string[];
+  outgoing_calls?: DirectCall[];
+  outgoing_calls_truncated?: boolean;
 }
 export interface SearchResult { chunk_ids: string[]; scores: number[]; provenance: Provenance }
 export interface Answer {
@@ -82,19 +86,26 @@ export async function evidence(snapshot: string, ids: string[]) {
   )).items;
 }
 
-export function repoName(repo: Repository): string {
+export function repoName(repo: Pick<Repository, "canonical_path_or_url" | "repo_id">): string {
   const name = repo.canonical_path_or_url.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
   return name.replace(/\.git$/, "") || repo.repo_id;
 }
 export function dateLabel(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
-    .format(new Date(value.endsWith("Z") || /[+-]\d\d:\d\d$/.test(value) ? value : value + "Z"));
+    .format(recordDate(value));
+}
+export function recordDate(value: string): Date {
+  return new Date(value.endsWith("Z") || /[+-]\d\d:\d\d$/.test(value) ? value : value + "Z");
 }
 export function spanLabel(ref: SourceRef): string {
   return ref.path + ":" + ref.start_line + (ref.end_line !== ref.start_line ? "–" + ref.end_line : "");
 }
 export function snapshotLabel(s: Snapshot) {
-  return s.mode === "base" ? "Baseline · " + s.base_sha.slice(0, 7) : "Worktree · " + s.base_sha.slice(0, 7);
+  return [s.label || (s.mode === "base" ? "Baseline" : "Worktree"), s.ref, s.base_sha.slice(0, 7)]
+    .filter(Boolean).join(" · ");
+}
+export function reportLabel(r: ReportSummary) {
+  return (r.label || "Change report") + " · " + dateLabel(r.created_at) + " · " + r.report_id.slice(-6);
 }
 export function downloadJson(name: string, value: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));

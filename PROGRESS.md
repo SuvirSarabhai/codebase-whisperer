@@ -1,5 +1,78 @@
 # Progress
 
+## Repository actions and indexing feedback
+
+- Repository actions sit beside the name. Repositories and Analyse Changes
+  scroll within the workspace, and the add form scrolls on short displays.
+- Removing a registration preserves its checkout and captured records.
+  A workspace-wide lock prevents overlapping index builds from the UI or CLI.
+  The UI explains a busy index and allows registration without indexing.
+- Browser checks confirmed row layout, short-screen scrolling and removal
+  confirmation. The API suite covered conflicts, recovery after failure, and
+  removal with preserved data. 69 tests passed with one existing skip.
+
+## Indexing status during navigation
+
+- Repository indexing and Analyse snapshot capture now keep per-repository status in
+  the shared workspace. Switching pages preserves the pending status, and the
+  workspace reloads the snapshot catalog when the request finishes.
+- A failed attempt no longer overrides the status of an available snapshot.
+  Verified the local Vinxa vector snapshot through the frontend API and returned
+  three vector-search hits. Lint, typecheck, and the production build passed.
+- Frontend lint, typecheck, production build, and `git diff --check` passed. The
+  isolated browser check could not run because the mock-backed frontend launch was
+  blocked by the execution environment.
+
+## Analyse Changes scrolling
+
+- Findings and report details now scroll together in the main workspace pane.
+  Verified a saved report scrolls to the bottom at 1080×650 with navigation
+  fixed. The frontend production build passed.
+
+## Workspace settings, repository timestamps and names
+
+- Each index captures one ref. The repository list shows the latest capture,
+  sorts newly indexed repositories first, and filters by added or indexed time.
+- Settings saves the generator, model and per-attempt output token limit.
+  External generation still requires opt-in and server-side credentials.
+- Snapshot and report labels persist without changing their canonical IDs.
+  Understand saves recent questions in the browser per snapshot and clears
+  the previous result when a new request starts.
+- Passed 67 tests with one intentional skip, Ruff, frontend lint and the
+  production build. Provider request formats were covered with mocked
+  responses. Browser checks covered branch indexing, both date filters,
+  settings, label and history persistence, loading and fixed-page layout.
+
+## Call path navigation and Q&A verification
+
+- Call Path shows resolved incoming and outgoing call sites for each matched
+  symbol. Select a neighboring symbol to follow it with local Graph search or
+  select a line to open captured source. A fully qualified name disambiguates
+  same-named functions.
+- Home fit without page scroll at 1440×900, 1280×720, 1024×600, 390×844,
+  360×640, and 360×568 in the browser. The shortest narrow layout shows two
+  suggested questions.
+- Passed 19 CLI checks and 14 live API checks. On the public demo snapshot,
+  live NIM returned cited answers of 1,104 characters in the CLI and 962
+  characters in the browser. Both interfaces abstained on Git authorship.
+  The browser also followed a call and opened its captured line.
+- Verified exact and oversized evidence budgets, UTF-8 byte counting, secret
+  filtering, the eight-chunk limit, and long output after an empty provider
+  response. The full test suite passed with 60 tests and one intentional skip.
+  Ruff, frontend lint, TypeScript, and the production build passed.
+
+## NVIDIA NIM completion budget
+
+- Reproduced a public demo Graph question where retrieval found the first
+  call but omitted the final multiplication. NIM returned HTTP 200 with all
+  1,024 completion tokens used for reasoning and an empty answer.
+- Raised the NIM completion limit to 3,072 tokens within the existing
+  timeout and retry count. Ruff and all four reduced MVP integration tests
+  passed. The live web app returned a cited `6` when the question explicitly
+  named `pipeline.run_pipeline`, `app.run`, and `math_ops.compute`.
+  The updated adapter passed the explicit query as well. The original wording
+  still missed the multiplication evidence and returned generation unavailable.
+
 ## Reduced MVP P4 verification
 
 - Froze the v0.0.1 benchmark against public demo commit

@@ -504,7 +504,16 @@ def retrieve(
 
     # Match code names even when a natural-language question uses a plain name.
     identifiers = set(re.findall(r"\b[^\W\d]\w*\b", query))
+    qualified_names = set(re.findall(r"\b[^\W\d]\w*(?:\.[^\W\d]\w*)+\b", query))
+    qualified_matches = {
+        node.qualified_name for node in nodes
+        if node.snapshot_id == snapshot.snapshot_id
+        and node.kind in {NodeKind.FUNCTION, NodeKind.METHOD, NodeKind.CLASS}
+        and node.qualified_name in qualified_names
+    }
+    qualified_short_names = {name.rsplit(".", 1)[-1] for name in qualified_matches}
     explicit = {name for name in identifiers if "_" in name or len(identifiers) == 1}
+    explicit.update(qualified_short_names)
     explicit.update(
         quoted or invoked
         for quoted, invoked in re.findall(r"`(?:\w+\.)*(\w+)`|\b(\w+)\s*\(", query)
@@ -539,6 +548,11 @@ def retrieve(
         if node.qualified_name.rsplit(".", 1)[-1] in explicit
     }
     matched = explicitly_matched or matched
+    matched = {
+        key: node for key, node in matched.items()
+        if node.qualified_name in qualified_matches
+        or node.qualified_name.rsplit(".", 1)[-1] not in qualified_short_names
+    }
     exact_by_symbol: dict[SymbolId, ChunkId] = {}
     for chunk in chunks:
         node = matched.get(chunk.symbol_id)
@@ -572,12 +586,13 @@ def retrieve(
         if chunk.symbol_id and chunk.snapshot_id == snapshot.snapshot_id:
             callers.setdefault(chunk.symbol_id, []).append(chunk)
     direct_calls = []
+    outgoing_calls = []
     for edge in edges:
         if (
             edge.kind != EdgeKind.CALLS
             or edge.snapshot_id != snapshot.snapshot_id
             or edge.resolution != Resolution.RESOLVED
-            or edge.target_id not in exact_symbols
+            or (edge.target_id not in exact_symbols and edge.source_id not in exact_symbols)
             or not edge.path
             or not edge.span
         ):
@@ -590,21 +605,24 @@ def retrieve(
             ),
             None,
         )
-        direct_calls.append(
-            {
-                "edge_id": edge.edge_id,
-                "kind": edge.kind.value,
-                "source_name": names.get(edge.source_id),
-                "target_name": names.get(edge.target_id),
-                "path": edge.path,
-                "span": edge.span,
-                "chunk_id": excerpt.chunk_id if excerpt else None,
-            }
-        )
+        call = {
+            "edge_id": edge.edge_id,
+            "kind": edge.kind.value,
+            "source_name": names.get(edge.source_id),
+            "target_name": names.get(edge.target_id),
+            "path": edge.path,
+            "span": edge.span,
+            "chunk_id": excerpt.chunk_id if excerpt else None,
+        }
+        if edge.target_id in exact_symbols:
+            direct_calls.append(call)
+        if edge.source_id in exact_symbols:
+            outgoing_calls.append(call)
     more_direct_calls = len(direct_calls) > GRAPH_EXPANSION_CAP
-    direct_calls = sorted(
-        direct_calls, key=lambda item: (item["path"], item["span"], item["edge_id"])
-    )[:GRAPH_EXPANSION_CAP]
+    more_outgoing_calls = len(outgoing_calls) > GRAPH_EXPANSION_CAP
+    for calls in (direct_calls, outgoing_calls):
+        calls.sort(key=lambda item: (item["path"], item["span"], item["edge_id"]))
+        del calls[GRAPH_EXPANSION_CAP:]
     scores = dict(fused)
     neighbors = [
         chunk_id
@@ -629,8 +647,11 @@ def retrieve(
             "source": "graph",
             "seeds": seeds,
             "exact_symbol_seeds": exact,
+            "focus_symbols": [names[key] for key in exact_by_symbol if key in exact_symbols],
             "direct_calls": direct_calls,
             "direct_calls_truncated": more_direct_calls,
+            "outgoing_calls": outgoing_calls,
+            "outgoing_calls_truncated": more_outgoing_calls,
             "expanded": {chunk_id: origins[chunk_id] for chunk_id in ranked if chunk_id in origins},
             "ranks": {chunk_id: rank for rank, chunk_id in enumerate(ranked, 1)},
             "truncated": len(set(scores) | set(expanded)) > k,

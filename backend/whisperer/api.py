@@ -17,16 +17,23 @@ from whisperer.contracts import (
     SearchCodeResponse,
     WhispererError,
 )
+from whisperer.qa import GenerationSettings
 from whisperer.repo import get_registered_repo, register_repo
 from whisperer.service import (
     MAX_EVIDENCE_IDS,
+    DisplayLabel,
     analyze_snapshots,
     ask_snapshot,
     index_snapshot,
+    indexing_status,
     load_report,
     load_snapshot,
     read_source,
+    remove_repository,
+    save_label,
+    save_settings,
     search_snapshot,
+    settings_summary,
     snapshot_evidence,
     snapshot_explorer,
     snapshot_summary,
@@ -40,6 +47,31 @@ MAX_EVIDENCE_QUERY_LENGTH = MAX_EVIDENCE_IDS * (len("chunk_") + 16 + 1) - 1
 @app.get("/workspace")
 def api_workspace() -> dict:
     return workspace_catalog()
+
+
+@app.get("/indexing")
+def api_indexing() -> dict:
+    return indexing_status()
+
+
+@app.get("/settings")
+def api_get_settings() -> dict:
+    return settings_summary()
+
+
+@app.post("/settings")
+def api_save_settings(settings: GenerationSettings) -> dict:
+    return save_settings(settings)
+
+
+@app.post("/snapshots/{snapshot_id}/label")
+def api_label_snapshot(snapshot_id: str, label: DisplayLabel) -> dict:
+    return save_label("snap", snapshot_id, label)
+
+
+@app.post("/reports/{report_id}/label")
+def api_label_report(report_id: str, label: DisplayLabel) -> dict:
+    return save_label("report", report_id, label)
 
 
 @app.exception_handler(WhispererError)
@@ -69,6 +101,12 @@ def api_register_repo(request: RegisterRepoRequest) -> RegisterRepoResponse:
 def api_get_repo(repo_id: str) -> dict:
     repository, _ = get_registered_repo(repo_id)
     return {"repo_id": repository.repo_id, "path": repository.canonical_path_or_url}
+
+
+@app.delete("/repos/{repo_id}")
+def api_remove_repo(repo_id: str) -> dict:
+    remove_repository(repo_id)
+    return {"repo_id": repo_id, "status": "removed"}
 
 
 @app.post("/repos/{repo_id}/snapshots", response_model=BuildSnapshotResponse, status_code=201)

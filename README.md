@@ -60,6 +60,21 @@ pnpm dev
 
 Open [the local workspace](http://127.0.0.1:3000). See the [frontend README](frontend/README.md) for evaluation inputs and backend configuration.
 
+## Workspace settings
+
+A snapshot captures one Git ref. A public GitHub registration uses the remote
+default branch unless you enter a branch or tag. On a local registration,
+leaving the ref blank captures the current working files, while entering a ref
+in Repositories captures that ref's committed files. Repositories shows the
+captured ref, creation and index timestamps, and date-and-time filters.
+Snapshot and report display names leave their CLI and MCP IDs intact.
+
+Use **Settings** to choose an answer provider, model ID, and maximum output
+tokens per attempt. Add the provider's key to the backend's ignored `.env`
+and restart FastAPI to load new keys. Generation choices are shared by the
+local web app and CLI. External source sharing still requires opt-in per
+question. In Understand, question history is stored in the current browser.
+
 ## Reduced MVP demo
 
 Register a local Python Git repository or the [public demo fixture](https://github.com/SuvirSarabhai/test-for-codebase-whisperer). Index it from Repositories, then search for `compute` in Understand. Evidence opens the captured definition. Graph mode also shows the direct call in `app.py`. Enable External answers explicitly to try a cited question with the provider configured in `.env`.

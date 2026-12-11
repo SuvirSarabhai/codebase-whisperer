@@ -1,6 +1,7 @@
 "use client";
 
 import { BookOpen, Braces, GitFork, Plug, Terminal } from "lucide-react";
+import { reportLabel, snapshotLabel } from "@/lib/api";
 import { CopyButton, PageHeading, Panel } from "./ui";
 import { useWorkspace, WorkspacePicker } from "./workspace";
 
@@ -28,6 +29,7 @@ export function Mcp() {
   ];
   return <>
     <PageHeading title="MCP integration" description="Connect a coding agent to Whisperer’s read-only search, impact, and report tools." />
+    <div className="stack mcp-content">
     <div className="split">
       <Panel title="Local server" icon={<Terminal size={18} />} action={<CopyButton value={launch} label="Copy command" />}>
         <div className="panel-body stack"><p>Codex starts the stdio server from the workspace folder in the configuration below.</p>
@@ -35,8 +37,10 @@ export function Mcp() {
       </Panel>
       <Panel title="Repository context" icon={<BookOpen size={18} />}>
         <div className="panel-body stack"><WorkspacePicker />
+          {snapshot && <strong>{snapshotLabel(snapshot)}</strong>}
           <div className="key-value"><span>Snapshot ID</span><span className="inline-nowrap">
             <code>{snapshot?.snapshot_id ?? "No snapshot selected"}</code><CopyButton value={snapshot?.snapshot_id ?? ""} compact label="Copy snapshot ID" /></span></div>
+          {report && <strong>{reportLabel(report)}</strong>}
           <div className="key-value"><span>Latest report</span><span className="inline-nowrap">
             <code>{report?.report_id ?? "No report yet"}</code><CopyButton value={report?.report_id ?? ""} compact label="Copy report ID" /></span></div>
         </div>
@@ -60,6 +64,7 @@ export function Mcp() {
         <p className="muted">If a snapshot cannot be found, confirm the server’s working directory is the same folder you used to index it.</p>
         <a href="https://developers.openai.com/codex/mcp" target="_blank" rel="noreferrer" className="button secondary">Read Codex MCP documentation</a>
       </div></Panel>
+    </div>
     </div>
   </>;
 }

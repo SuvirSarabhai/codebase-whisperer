@@ -148,7 +148,14 @@ def _check_clone_size(path: Path) -> None:
                 )
 
 
-def _clone_public(source: str, destination: Path) -> None:
+def describe_ref(repo_path: Path, ref: str) -> str:
+    if ref != "HEAD":
+        return ref
+    result = _run_git(["symbolic-ref", "--short", "--quiet", "HEAD"], repo_path)
+    return result.stdout.strip() if result.returncode == 0 else "HEAD"
+
+
+def _clone_public(source: str, destination: Path, ref: str = "HEAD") -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     # Keep incomplete clones out of the managed registry and object readers.
     with TemporaryDirectory(
@@ -158,7 +165,9 @@ def _clone_public(source: str, destination: Path) -> None:
         command = [
             "git", "-c", "http.followRedirects=false", "-c", "credential.helper=",
             "-c", "core.hooksPath=" + os.devnull, "clone", "--no-checkout",
-            "--depth", "1", "--no-tags", "--", source, str(checkout),
+            "--depth", "1", "--no-tags",
+            *([f"--branch={ref}"] if ref != "HEAD" else []),
+            "--", source, str(checkout),
         ]
         deadline = monotonic() + CLONE_TIMEOUT
         try:
@@ -224,7 +233,7 @@ def register_repo(request: RegisterRepoRequest) -> RegisterRepoResponse:
         # GitHub HTTPS URL - clone into managed root
         repo_name = source.rstrip("/").removesuffix(".git").split("/")[-1]
         repo_dir = MANAGED_ROOT / f"github_{repo_name}_{os.urandom(4).hex()}"
-        _clone_public(source, repo_dir)
+        _clone_public(source, repo_dir, request.default_ref or "HEAD")
         canonical = source
         source_kind = SourceKind.GITHUB
     else:
@@ -399,6 +408,12 @@ def get_registered_repo(repo_id: str) -> tuple[Repository, Path]:
     except FileNotFoundError as exc:
         raise WhispererError(ErrorCode.NOT_FOUND, "Repository not registered") from exc
     return repo, path
+
+
+def unregister_repo(repo_id: str) -> None:
+    get_registered_repo(repo_id)
+    record = MANAGED_ROOT / "registered" / f"{repo_id}.json"
+    record.rename(record.with_suffix(".removed"))
 
 
 def _compute_manifest_hash(manifest: list[ManifestEntry]) -> str:
